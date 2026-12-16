@@ -164,13 +164,28 @@ describe('FilterEngine (decisions engine, Issue #18)', () => {
       input: string;
       questions: Record<string, { type: string; instructions: string }>;
     };
-    expect(body.model).toBe('gemini-decision-1');
+    expect(body.model).toBe('gemini-decision-2');
     expect(body.input).toContain('ai美女');
     expect(body.questions.ai_slop.type).toBe('noul');
     expect(body.questions.ai_slop.instructions).toContain('AI slop');
 
     expect(engine.lastRunMeta?.engine).toBe('decisions');
     expect(engine.lastRunMeta?.confidences.ai_slop).toBe(0.9);
+  });
+
+  it('handles full-range [0, 1] noul probabilities from gemini-decision-2 (Issue #19)', async () => {
+    stubFetchOk({
+      adult_nsfw: { type: 'noul', noul: 0, confidence: 1 },
+      ai_slop: { type: 'noul', noul: 1, confidence: 1 },
+    });
+    const engine = new FilterEngine({ engine: 'decisions', geminiApiKey: 'gemini_test_key' });
+    const decision = await engine.evaluateTweet(slopTweet, getDefaultUserSettings());
+
+    expect(decision.shouldFilter).toBe(true);
+    expect(decision.primaryReason).toBe('ai_slop');
+    expect(decision.primaryProbability).toBe(1);
+    expect(decision.allScores?.adult_nsfw).toBe(0);
+    expect(decision.allScores?.ai_slop).toBe(1);
   });
 
   it('sends the attached image as a multimodal input part (phase 2)', async () => {
@@ -266,10 +281,15 @@ describe('FilterEngine (decisions engine, Issue #18)', () => {
   });
 
   it('testConnection reports ok / auth-failed / unreachable for the decisions engine', async () => {
-    stubFetchOk({ probe: { type: 'noul', noul: 0.99, confidence: 0.99 } });
+    stubFetchOk({ probe: { type: 'noul', noul: 1, confidence: 1 } });
     const ok = await new FilterEngine({ engine: 'decisions', geminiApiKey: 'k' }).testConnection();
     expect(ok.level).toBe('ok');
     expect(ok.engine).toBe('decisions');
+
+    stubFetchOk({ probe: { type: 'noul', noul: 0, confidence: 1 } });
+    const okZero = await new FilterEngine({ engine: 'decisions', geminiApiKey: 'k' }).testConnection();
+    expect(okZero.level).toBe('ok');
+    expect(okZero.engine).toBe('decisions');
 
     vi.stubGlobal(
       'fetch',

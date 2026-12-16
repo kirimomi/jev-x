@@ -22,7 +22,7 @@ export interface FilterEngineOptions {
 }
 
 const DECISIONS_API_URL = 'https://generativelanguage.googleapis.com/v1beta/decisions';
-const DECISIONS_MODEL = 'gemini-decision-1';
+const DECISIONS_MODEL = 'gemini-decision-2';
 const DECISIONS_TIMEOUT_MS = 8000;
 
 interface DecisionsAnswer {

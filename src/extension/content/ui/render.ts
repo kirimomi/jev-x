@@ -53,7 +53,7 @@ export function applyFilterUI(
       const categoryDef = decision.primaryReason ? CATEGORY_MAP.get(decision.primaryReason) : null;
       const icon = categoryDef?.badgeIcon || '🛡️';
       const name = categoryDef?.name || decision.primaryReason || 'フィルタ対象';
-      const scorePct = decision.primaryProbability
+      const scorePct = decision.primaryProbability !== undefined
         ? `(${formatPercent(decision.primaryProbability)})`
         : '';
 
@@ -130,7 +130,7 @@ export function applyFilterUI(
       let bannerBadge = banner.querySelector(SELECTORS.INSPECT_BADGE) as HTMLElement | null;
       if (showDebugBadges) {
         const visionInfo = formatVisionInfo(decision.visionResult);
-        const pctStr = decision.primaryProbability ? formatPercent(decision.primaryProbability) : '';
+        const pctStr = decision.primaryProbability !== undefined ? formatPercent(decision.primaryProbability) : '';
         const badgeText = `🚫 ${pctStr}${visionInfo} (${timeStr})`.trim();
 
         if (!bannerBadge) {
@@ -222,7 +222,7 @@ export function applyFilterUI(
       const catName = decision.primaryReason
         ? CATEGORY_MAP.get(decision.primaryReason)?.name || decision.primaryReason
         : '';
-      const pct = decision.primaryProbability ? ` ${formatPercent(decision.primaryProbability)}` : '';
+      const pct = decision.primaryProbability !== undefined ? ` ${formatPercent(decision.primaryProbability)}` : '';
 
       tooltipSpan.appendChild(document.createTextNode('🚫 判定: '));
       const b = document.createElement('b');

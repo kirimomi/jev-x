@@ -108,4 +108,32 @@ describe('applyFilterUI badge display', () => {
     const iconSpan = badge?.querySelector('.jev-inspect-icon');
     expect(iconSpan?.textContent).toBe('🚫');
   });
+
+  it('formats full-range boundary primaryProbability (100% and 0%) on filtered banner and tooltip', () => {
+    const decision100: FilterDecision = {
+      tweetId: 't-127',
+      shouldFilter: true,
+      primaryReason: 'ai_slop',
+      primaryProbability: 1,
+      matchedCategories: [{ categoryId: 'ai_slop', probability: 1, threshold: 0.5, matched: true }],
+      latencyMs: 12,
+      evaluatedAt: Date.now(),
+    };
+    applyFilterUI(article, decision100, true, true);
+    expect(document.body.querySelector('.jev-filter-badge')?.textContent).toContain('(100%)');
+    expect(avatar.querySelector('.jev-inspect-tooltip')?.textContent).toContain('100%');
+
+    const decision0: FilterDecision = {
+      tweetId: 't-127',
+      shouldFilter: true,
+      primaryReason: 'ai_slop',
+      primaryProbability: 0,
+      matchedCategories: [{ categoryId: 'ai_slop', probability: 0, threshold: 0, matched: true }],
+      latencyMs: 12,
+      evaluatedAt: Date.now(),
+    };
+    applyFilterUI(article, decision0, true, true);
+    expect(document.body.querySelector('.jev-filter-badge')?.textContent).toContain('(0%)');
+    expect(avatar.querySelector('.jev-inspect-tooltip')?.textContent).toContain('0%');
+  });
 });

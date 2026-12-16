@@ -11,7 +11,7 @@ export interface OgpCardInfo {
 /**
  * Evaluation engine:
  * - 'jev': TypeSafe AI (Jev) systemOne
- * - 'decisions': Gemini Decisions API (gemini-decision-1)
+ * - 'decisions': Gemini Decisions API (gemini-decision-2)
  */
 export type EvaluationEngine = 'jev' | 'decisions';
 

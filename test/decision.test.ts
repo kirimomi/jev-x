@@ -50,4 +50,39 @@ describe('decide', () => {
     expect(decision.matchedCategories).toEqual([]);
     expect(decision.allScores).toEqual(scores);
   });
+
+  it('handles full-range [0, 1] boundary scores correctly', () => {
+    const tweet: TweetData = {
+      id: 't-3',
+      authorUsername: 'user3',
+      text: 'Boundary test',
+    };
+
+    // All-zero scores stay unfiltered at default thresholds
+    const zeroDecision = decide(
+      { adult_nsfw: 0, ai_slop: 0, rage_bait: 0 },
+      tweet,
+      defaultSettings,
+      5
+    );
+    expect(zeroDecision.shouldFilter).toBe(false);
+    expect(zeroDecision.primaryReason).toBeUndefined();
+    expect(zeroDecision.primaryProbability).toBeUndefined();
+    expect(zeroDecision.allScores).toEqual({ adult_nsfw: 0, ai_slop: 0, rage_bait: 0 });
+
+    // Score of 1.0 matches even when effective threshold reaches 1.0 (e.g. 0.5 * 2.0)
+    const maxThresholdSettings = { ...defaultSettings, globalSensitivityMultiplier: 2.0 };
+    const oneDecision = decide({ ai_slop: 1, rage_bait: 0.99 }, tweet, maxThresholdSettings, 5);
+    expect(oneDecision.shouldFilter).toBe(true);
+    expect(oneDecision.primaryReason).toBe('ai_slop');
+    expect(oneDecision.primaryProbability).toBe(1);
+    expect(oneDecision.matchedCategories).toHaveLength(1);
+
+    // Score of 0.0 matches when effective threshold is 0.0 (multiplier = 0) and preserves primaryProbability = 0
+    const zeroThresholdSettings = { ...defaultSettings, globalSensitivityMultiplier: 0 };
+    const zeroMatched = decide({ adult_nsfw: 0 }, tweet, zeroThresholdSettings, 5);
+    expect(zeroMatched.shouldFilter).toBe(true);
+    expect(zeroMatched.primaryReason).toBeDefined();
+    expect(zeroMatched.primaryProbability).toBe(0);
+  });
 });
