@@ -12,6 +12,12 @@ const mockSendMessage = vi.fn().mockResolvedValue({ score: 0 });
 };
 
 import { extractTweetData } from '../src/extension/content/index.js';
+import {
+  findTweetArticles,
+  isTweetArticle,
+  findContentImages,
+} from '../src/extension/content/dom/extract.js';
+import { ATTRS } from '../src/extension/content/dom/selectors.js';
 
 function loadFixture(filename: string): HTMLElement {
   const filePath = path.resolve(__dirname, 'fixtures', filename);
@@ -174,6 +180,210 @@ describe('applyFilterUI badge placement', () => {
     expect(badge?.querySelector('.jev-inspect-tooltip')?.textContent).toContain('185ms');
     // Ensure right column has only User-Name and tweetText (no badge inserted above tweetText)
     expect(rightCol.querySelector('.jev-inspect-badge')).toBeNull();
+  });
+
+  it('mounts safe badge on new UI avatar container when data-testid attributes are absent', async () => {
+    const { applyFilterUI } = await import('../src/extension/content/ui/render.js');
+    const article = loadFixture('tweet-new-ui-normal.html');
+    const avatarCol = article.querySelector('.avatar-col') as HTMLElement;
+    const contentCol = article.querySelector('.content-col') as HTMLElement;
+
+    applyFilterUI(
+      article,
+      {
+        tweetId: '2000000000000000001',
+        shouldFilter: false,
+        matchedCategories: [],
+        allScores: { ai_slop: 0.25 },
+        latencyMs: 90,
+        evaluatedAt: Date.now(),
+      },
+      true,
+      true
+    );
+
+    const badge = avatarCol.querySelector('.jev-inspect-badge.jev-avatar-badge');
+    expect(badge).not.toBeNull();
+    expect(badge?.querySelector('.jev-inspect-icon')?.textContent).toBe('🤖25');
+    expect(contentCol.querySelector('.jev-inspect-badge')).toBeNull();
+  });
+});
+
+describe('tweet article detection (legacy and new Web UI)', () => {
+  it('detects both legacy data-testid articles and new UI articles, ignoring non-tweet articles', () => {
+    const legacyHtml = fs.readFileSync(
+      path.resolve(__dirname, 'fixtures', 'tweet-normal.html'),
+      'utf-8'
+    );
+    const newUiHtml = fs.readFileSync(
+      path.resolve(__dirname, 'fixtures', 'tweet-new-ui-normal.html'),
+      'utf-8'
+    );
+
+    document.body.innerHTML = `
+      <main>
+        ${legacyHtml}
+        ${newUiHtml}
+        <article id="no-time">
+          <a href="/promo/status/999">Promo without time</a>
+        </article>
+        <article id="no-status">
+          <time datetime="2026-12-01T00:00:00.000Z">2026-12-01</time>
+          <a href="/promo">Promo without status link</a>
+        </article>
+        <div id="not-article">
+          <a href="/user/status/888"><time datetime="2026-12-01T00:00:00.000Z">1h</time></a>
+        </div>
+      </main>
+    `;
+
+    const detected = findTweetArticles(document);
+    expect(detected).toHaveLength(2);
+    expect(detected[0].getAttribute('data-testid')).toBe('tweet');
+    expect(detected[1].getAttribute('data-testid')).toBeNull();
+
+    expect(isTweetArticle(document.getElementById('no-time')!)).toBe(false);
+    expect(isTweetArticle(document.getElementById('no-status')!)).toBe(false);
+    expect(isTweetArticle(document.getElementById('not-article')!)).toBe(false);
+  });
+
+  it('filters processed and unprocessed tweet articles consistently for both UIs', () => {
+    const legacyHtml = fs.readFileSync(
+      path.resolve(__dirname, 'fixtures', 'tweet-normal.html'),
+      'utf-8'
+    );
+    const newUiHtml = fs.readFileSync(
+      path.resolve(__dirname, 'fixtures', 'tweet-new-ui-normal.html'),
+      'utf-8'
+    );
+    document.body.innerHTML = `${legacyHtml}${newUiHtml}`;
+
+    const all = findTweetArticles(document);
+    expect(all).toHaveLength(2);
+
+    all[1].setAttribute(ATTRS.PROCESSED, 'true');
+
+    expect(findTweetArticles(document, { processed: false })).toEqual([all[0]]);
+    expect(findTweetArticles(document, { processed: true })).toEqual([all[1]]);
+  });
+});
+
+describe('extractTweetData (new Web UI without data-testid)', () => {
+  beforeEach(() => {
+    mockSendMessage.mockReset();
+    mockSendMessage.mockResolvedValue({ score: 0 });
+  });
+
+  it('extracts normal new UI tweet fixture data', async () => {
+    const article = loadFixture('tweet-new-ui-normal.html');
+    expect(isTweetArticle(article)).toBe(true);
+
+    const data = await extractTweetData(article);
+
+    expect(data.id).toBe('2000000000000000001');
+    expect(data.authorUsername).toBe('yamada_taro');
+    expect(data.authorName).toBe('山田太郎');
+    expect(data.text).toBe('これは新Web UIの通常テスト投稿です。data-testid属性がありません。');
+    expect(data.quoteText).toBeUndefined();
+    expect(data.isReply).toBe(false);
+    expect(data.hasSensitiveWarning).toBe(false);
+  });
+
+  it('extracts new UI image tweet data, ALT text, and excludes avatar image', async () => {
+    const article = loadFixture('tweet-new-ui-with-image.html');
+    const imgs = findContentImages(article);
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].getAttribute('src')).toBe('https://pbs.twimg.com/media/new_ui_fuji.jpg');
+
+    const data = await extractTweetData(article);
+
+    expect(data.id).toBe('2000000000000000002');
+    expect(data.authorUsername).toBe('photo_user');
+    expect(data.authorName).toBe('フォトグラファー');
+    expect(data.text).toBe('青空と富士山の写真です。');
+    expect(data.primaryImageUrl).toBe('https://pbs.twimg.com/media/new_ui_fuji.jpg');
+    expect(data.imageAlts).toEqual(['青空の下に広がる富士山の風景写真']);
+  });
+
+  it('extracts new UI OGP card details without card.wrapper data-testid', async () => {
+    const article = loadFixture('tweet-new-ui-with-ogp.html');
+    const data = await extractTweetData(article);
+
+    expect(data.id).toBe('2000000000000000003');
+    expect(data.authorUsername).toBe('news_bot');
+    expect(data.authorName).toBe('ニュース速報');
+    expect(data.text).toBe('最新のテクノロジーニュースをお届けします。');
+    expect(data.ogp).toBeDefined();
+    expect(data.ogp?.title).toBe('AI技術の最新動向と今後の展望');
+    expect(data.ogp?.domain).toBe('tech.example.com');
+    expect(data.ogp?.url).toBe('https://tech.example.com/ai-trends');
+  });
+
+  it('detects reply in new UI without id__* container and excludes reply prefix from body text', async () => {
+    const article = loadFixture('tweet-new-ui-reply.html');
+    const data = await extractTweetData(article);
+
+    expect(data.id).toBe('2000000000000000004');
+    expect(data.authorUsername).toBe('reply_user');
+    expect(data.authorName).toBe('返信マン');
+    expect(data.text).toBe('素晴らしい投稿ですね！同感です。');
+    expect(data.isReply).toBe(true);
+  });
+
+  it('detects sensitive warning overlay in new UI without emptyState/sensitive data-testid', async () => {
+    const article = loadFixture('tweet-new-ui-sensitive-warning.html');
+    const data = await extractTweetData(article);
+
+    expect(data.id).toBe('2000000000000000005');
+    expect(data.authorUsername).toBe('warning_user');
+    expect(data.authorName).toBe('注意ユーザー');
+    expect(data.hasSensitiveWarning).toBe(true);
+    expect(data.vision?.label).toBe('WarningOverlay');
+  });
+
+  it('extracts main author (ignoring repost social context) and quoteText in new UI quote tweet', async () => {
+    const article = loadFixture('tweet-new-ui-quote.html');
+    const data = await extractTweetData(article);
+
+    expect(data.id).toBe('2000000000000000006');
+    expect(data.authorUsername).toBe('quote_author');
+    expect(data.authorName).toBe('引用ユーザー');
+    expect(data.text).toBe('これは面白い記事ですね！');
+    expect(data.quoteText).toBe('引用元の投稿本文です。');
+  });
+
+  it('falls back to div[dir="auto"] without lang attribute and avoids false positives on sensitive words, Show more button, and inline links', async () => {
+    document.body.innerHTML = `
+      <article>
+        <div>
+          <a href="/dev_user"><span>開発者</span></a>
+          <div dir="auto"><span>@dev_user</span></div>
+          <a href="/dev_user/status/2000000000000000010">
+            <time datetime="2026-12-01T06:00:00.000Z">2026-12-01</time>
+          </a>
+        </div>
+        <div dir="auto">
+          <span>このAPIはcase-sensitiveです。センシティブな設定は</span>
+          <a href="https://docs.example.com/guide"><span dir="ltr">docs.example.com</span></a>
+          <span>を参照。</span>
+        </div>
+        <div>
+          <button type="button"><span>Show more</span></button>
+        </div>
+      </article>
+    `;
+    const article = document.body.querySelector('article') as HTMLElement;
+    expect(isTweetArticle(article)).toBe(true);
+
+    const data = await extractTweetData(article);
+
+    expect(data.id).toBe('2000000000000000010');
+    expect(data.authorUsername).toBe('dev_user');
+    expect(data.authorName).toBe('開発者');
+    expect(data.text).toContain('このAPIはcase-sensitiveです');
+    expect(data.hasSensitiveWarning).toBe(false);
+    expect(data.ogp).toBeUndefined();
+    expect(data.isReply).toBe(false);
   });
 });
 

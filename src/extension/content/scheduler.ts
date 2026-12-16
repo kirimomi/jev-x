@@ -3,8 +3,8 @@ import { EvaluateTweetsRequest, EvaluateTweetsResponse, EvaluateTweetsResultMess
 import { markDiag } from '../diag.js';
 import { logger } from '../../shared/logger.js';
 import { decide } from '../../core/decision.js';
-import { ATTRS, SELECTORS } from './dom/selectors.js';
-import { getTweetId, findContentImages, extractTweetData } from './dom/extract.js';
+import { ATTRS } from './dom/selectors.js';
+import { getTweetId, findContentImages, extractTweetData, findTweetArticles } from './dom/extract.js';
 import { applyFilterUI } from './ui/render.js';
 
 const pendingTweets = new Map<string, HTMLElement>();
@@ -265,12 +265,12 @@ let scanMarkCount = 0;
 
 export function scanTweets(): void {
   // First, check already-processed tweets for late-loaded images
-  document.querySelectorAll<HTMLElement>(`${SELECTORS.TWEET}[${ATTRS.PROCESSED}]`).forEach((article) => {
+  findTweetArticles(document, { processed: true }).forEach((article) => {
     recheckTweetImages(article);
   });
 
   // Then discover new tweets
-  const articles = document.querySelectorAll<HTMLElement>(`${SELECTORS.TWEET}:not([${ATTRS.PROCESSED}])`);
+  const articles = findTweetArticles(document, { processed: false });
 
   // Diagnostics: record every scan that finds posts, plus the first few
   // empty scans (so "injected but nothing matched" is distinguishable from

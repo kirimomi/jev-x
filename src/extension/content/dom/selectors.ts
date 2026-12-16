@@ -6,12 +6,18 @@ export const ATTRS = {
 
 export const SELECTORS = {
   TWEET: 'article[data-testid="tweet"]',
+  TWEET_ARTICLE: 'article',
   TIME: 'time',
   STATUS_LINK: 'a[href*="/status/"]',
+  PROFILE_LINK: 'a[href^="/"]',
+  PROFILE_AVATAR_IMG: 'img[src*="pbs.twimg.com/profile_images/"]',
   USER_NAME: 'div[data-testid="User-Name"]',
   USER_AVATAR: 'div[data-testid="Tweet-User-Avatar"]',
   TWEET_TEXT: 'div[data-testid="tweetText"]',
+  TWEET_TEXT_FALLBACK: 'div[dir="auto"]',
   TWEET_PHOTO: 'div[data-testid="tweetPhoto"]',
+  MEDIA_IMAGE: 'img[src*="pbs.twimg.com/media/"]',
+  CARD_IMAGE: 'img[src*="pbs.twimg.com/card_img/"]',
   CARD_WRAPPER: 'div[data-testid="card.wrapper"], div[data-testid*="card"]',
   CARD_DETAIL: '[data-testid="card.layoutLarge.detail"] span, a div[dir="auto"] span, a span',
   CARD_DOMAIN: 'span[dir="ltr"]',

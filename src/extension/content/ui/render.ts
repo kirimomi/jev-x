@@ -1,6 +1,7 @@
 import { FilterDecision } from '../../../types/index.js';
 import { CATEGORY_MAP } from '../../../core/categories.js';
 import { ATTRS, SELECTORS } from '../dom/selectors.js';
+import { findUserAvatar } from '../dom/extract.js';
 import { formatVisionInfo, formatPercent } from './format.js';
 
 /**
@@ -159,7 +160,7 @@ export function applyFilterUI(
       articleBadge.remove();
     }
   } else {
-    const avatarEl = article.querySelector(SELECTORS.USER_AVATAR) as HTMLElement | null;
+    const avatarEl = findUserAvatar(article);
 
     if (!articleBadge) {
       articleBadge = document.createElement('div');

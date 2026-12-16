@@ -1,15 +1,63 @@
 import { TweetData, OgpCardInfo } from '../../../types/index.js';
 import { evaluateTweetVision } from '../vision.js';
-import { SELECTORS, LOCALE_TEXTS } from './selectors.js';
+import { ATTRS, SELECTORS, LOCALE_TEXTS } from './selectors.js';
 
 let fallbackCounter = 0;
+
+const RESERVED_PROFILE_PATHS = new Set([
+  'i',
+  'home',
+  'explore',
+  'notifications',
+  'messages',
+  'search',
+  'hashtag',
+  'settings',
+  'compose',
+  'intent',
+  'login',
+  'signup',
+  'tos',
+  'privacy',
+]);
+
+/**
+ * Determines whether an element is a tweet/post article.
+ * Primary: legacy article[data-testid="tweet"].
+ * Fallback (new X web UI without data-testid): <article> containing both a status link and a <time> element.
+ */
+export function isTweetArticle(el: Element): boolean {
+  if (el.matches(SELECTORS.TWEET)) {
+    return true;
+  }
+  if (el.tagName !== 'ARTICLE') {
+    return false;
+  }
+  return Boolean(el.querySelector(SELECTORS.STATUS_LINK) && el.querySelector(SELECTORS.TIME));
+}
+
+/**
+ * Finds tweet article elements within root using legacy selector or structural fallback.
+ */
+export function findTweetArticles(
+  root: ParentNode = document,
+  options?: { processed?: boolean }
+): HTMLElement[] {
+  let selector: string = SELECTORS.TWEET_ARTICLE;
+  if (options?.processed === true) {
+    selector = `${SELECTORS.TWEET_ARTICLE}[${ATTRS.PROCESSED}]`;
+  } else if (options?.processed === false) {
+    selector = `${SELECTORS.TWEET_ARTICLE}:not([${ATTRS.PROCESSED}])`;
+  }
+  return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(isTweetArticle);
+}
 
 /**
  * Extracts status ID from tweet article or generates a unique fallback ID
  */
 export function getTweetId(article: HTMLElement): string {
   const timeEl = article.querySelector(SELECTORS.TIME);
-  const linkEl = timeEl?.closest('a') || article.querySelector(SELECTORS.STATUS_LINK);
+  const linkEl = timeEl?.closest(SELECTORS.STATUS_LINK) || article.querySelector(SELECTORS.STATUS_LINK);
   const href = linkEl?.getAttribute('href') || '';
   const match = href.match(/\/status\/(\d+)/);
   if (match) {
@@ -20,50 +68,194 @@ export function getTweetId(article: HTMLElement): string {
 }
 
 /**
- * Finds all content images inside a tweet, excluding user avatar icons
+ * Finds the user avatar container element inside a tweet article.
+ * Primary: legacy div[data-testid="Tweet-User-Avatar"].
+ * Fallback: dedicated avatar wrapper or profile link enclosing a profile_images img.
+ */
+export function findUserAvatar(article: HTMLElement): HTMLElement | null {
+  const legacyAvatar = article.querySelector<HTMLElement>(SELECTORS.USER_AVATAR);
+  if (legacyAvatar) {
+    return legacyAvatar;
+  }
+
+  const avatarImg = article.querySelector<HTMLImageElement>(SELECTORS.PROFILE_AVATAR_IMG);
+  if (!avatarImg) {
+    return null;
+  }
+
+  const profileLink = avatarImg.closest<HTMLElement>(SELECTORS.PROFILE_LINK);
+  if (profileLink) {
+    const parent = profileLink.parentElement;
+    if (parent && parent !== article && !parent.textContent?.trim()) {
+      return parent;
+    }
+    return profileLink;
+  }
+
+  const parent = avatarImg.parentElement;
+  return parent && parent !== article ? parent : null;
+}
+
+/**
+ * Finds all content images inside a tweet, excluding user avatar icons and emoji
  */
 export function findContentImages(article: HTMLElement): HTMLImageElement[] {
   return Array.from(
     article.querySelectorAll<HTMLImageElement>(SELECTORS.CONTENT_IMAGES)
   ).filter((img) => {
     const isAvatar = Boolean(img.closest(SELECTORS.USER_AVATAR));
-    return !isAvatar;
+    if (isAvatar) return false;
+    const src = img.currentSrc || img.src || img.getAttribute('src') || '';
+    if (src.includes('pbs.twimg.com/profile_images/') || src.includes('abs.twimg.com/emoji/')) {
+      return false;
+    }
+    return true;
   });
 }
 
-/**
- * Robustly extracts structured data and image analysis from any tweet article element
- */
-export async function extractTweetData(article: HTMLElement): Promise<TweetData> {
-  // 1. Tweet ID
-  const id = getTweetId(article);
+function parseProfileHandle(href: string | null): string | null {
+  if (!href) return null;
+  const match = href.match(/^\/([A-Za-z0-9_]+)\/?$/);
+  if (!match) return null;
+  const handle = match[1];
+  if (RESERVED_PROFILE_PATHS.has(handle.toLowerCase())) return null;
+  return handle;
+}
 
-  // 2. Author username extraction
+function getStatusAuthorHandle(article: HTMLElement): string | null {
+  const timeEl = article.querySelector(SELECTORS.TIME);
+  const linkEl = timeEl?.closest(SELECTORS.STATUS_LINK) || article.querySelector(SELECTORS.STATUS_LINK);
+  const href = linkEl?.getAttribute('href') || '';
+  const match = href.match(/(?:^|https?:\/\/[^/]+)\/([A-Za-z0-9_]+)\/status\/\d+/);
+  if (!match) return null;
+  const handle = match[1];
+  if (RESERVED_PROFILE_PATHS.has(handle.toLowerCase())) return null;
+  return handle;
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractAuthor(article: HTMLElement): { authorUsername: string; authorName?: string } {
+  // Primary: legacy div[data-testid="User-Name"]
   const userEl = article.querySelector(SELECTORS.USER_NAME);
-  const authorText = userEl?.textContent || '';
-  const usernameMatch = authorText.match(/@(\w+)/);
-  const authorUsername = usernameMatch ? usernameMatch[1] : 'unknown';
-  const authorName = authorText.split('@')[0]?.trim() || undefined;
-
-  // 3. Text extraction (primary: data-testid="tweetText", fallback: article textContent)
-  const textEls = article.querySelectorAll(SELECTORS.TWEET_TEXT);
-  let text = textEls[0]?.textContent?.trim() || '';
-  let quoteText: string | undefined = undefined;
-
-  if (textEls.length > 1) {
-    quoteText = Array.from(textEls)
-      .slice(1)
-      .map((el) => el.textContent?.trim())
-      .filter(Boolean)
-      .join(' ') || undefined;
+  if (userEl) {
+    const authorText = userEl.textContent || '';
+    const usernameMatch = authorText.match(/@(\w+)/);
+    const authorUsername = usernameMatch ? usernameMatch[1] : 'unknown';
+    const authorName = authorText.split('@')[0]?.trim() || undefined;
+    return { authorUsername, authorName };
   }
 
-  if (!text) {
-    text = (article as HTMLElement).innerText?.slice(0, 300) || '';
+  // Fallback: profile link structure (a[href^="/"]) guided by status link author handle
+  const statusHandle = getStatusAuthorHandle(article);
+  const profileLinks = Array.from(
+    article.querySelectorAll<HTMLAnchorElement>(SELECTORS.PROFILE_LINK)
+  )
+    .map((el) => ({ el, handle: parseProfileHandle(el.getAttribute('href')) }))
+    .filter((item): item is { el: HTMLAnchorElement; handle: string } => item.handle !== null);
+
+  let targetHandle = statusHandle;
+  if (!targetHandle && profileLinks.length > 0) {
+    const firstNamed = profileLinks.find(({ el }) => Boolean(el.textContent?.trim()));
+    targetHandle = (firstNamed || profileLinks[0]).handle;
   }
 
-  // 4. OGP / Link card extraction
-  let ogp: OgpCardInfo | undefined = undefined;
+  let authorUsername = targetHandle || 'unknown';
+  let authorName: string | undefined = undefined;
+
+  if (targetHandle) {
+    const targetLower = targetHandle.toLowerCase();
+    const handleRegex = new RegExp(`@(${escapeRegExp(targetHandle)})\\b`, 'i');
+    const matchingLinks = profileLinks.filter(({ handle }) => handle.toLowerCase() === targetLower);
+
+    for (const { el } of matchingLinks) {
+      const linkText = el.textContent?.trim() || '';
+      if (!linkText) continue;
+
+      const atMatch = linkText.match(handleRegex);
+      if (atMatch && atMatch.index !== undefined) {
+        authorUsername = atMatch[1];
+        const beforeAt = linkText.slice(0, atMatch.index).trim();
+        if (beforeAt && !authorName) {
+          authorName = beforeAt;
+        }
+      } else if (!authorName && !linkText.startsWith('@')) {
+        authorName = linkText;
+      }
+    }
+  }
+
+  return { authorUsername, authorName };
+}
+
+function isReplyPrefixText(text: string): boolean {
+  return LOCALE_TEXTS.REPLY_PREFIXES.some((prefix) => text.startsWith(prefix));
+}
+
+function findFallbackTextElements(
+  article: HTMLElement,
+  authorUsername: string,
+  authorName?: string
+): HTMLElement[] {
+  const candidates = Array.from(
+    article.querySelectorAll<HTMLElement>(SELECTORS.TWEET_TEXT_FALLBACK)
+  ).filter((el) => {
+    const trimmed = el.textContent?.trim() || '';
+    if (!trimmed) return false;
+
+    if (
+      el.closest('a') ||
+      el.closest('button') ||
+      el.closest('[role="button"]') ||
+      el.closest('[role="group"]') ||
+      el.closest(SELECTORS.USER_NAME) ||
+      el.closest(SELECTORS.USER_AVATAR) ||
+      el.closest(SELECTORS.CARD_WRAPPER)
+    ) {
+      return false;
+    }
+
+    if (el.querySelector(SELECTORS.TIME)) {
+      return false;
+    }
+
+    if (isReplyPrefixText(trimmed)) {
+      return false;
+    }
+
+    if (/^[·•|・\s]+$/.test(trimmed)) {
+      return false;
+    }
+
+    if (!el.hasAttribute('lang')) {
+      if (
+        authorUsername !== 'unknown' &&
+        trimmed.toLowerCase() === `@${authorUsername.toLowerCase()}`
+      ) {
+        return false;
+      }
+      if (authorName && trimmed === authorName) {
+        return false;
+      }
+    }
+
+    return true;
+  });
+
+  // Keep only leaf candidates so outer containers don't duplicate inner text nodes
+  const leafCandidates = candidates.filter(
+    (el) => !candidates.some((other) => other !== el && el.contains(other))
+  );
+
+  // Prefer elements with a lang attribute (standard for tweet body & quote text)
+  const langCandidates = leafCandidates.filter((el) => el.hasAttribute('lang'));
+  return langCandidates.length > 0 ? langCandidates : leafCandidates;
+}
+
+function extractOgpCard(article: HTMLElement, bodyTextEls: Element[]): OgpCardInfo | undefined {
+  // Primary: legacy card.wrapper / data-testid*="card"
   const cardWrapper = article.querySelector(SELECTORS.CARD_WRAPPER);
   if (cardWrapper) {
     const cardTitle =
@@ -77,13 +269,174 @@ export async function extractTweetData(article: HTMLElement): Promise<TweetData>
     const cardLink = cardWrapper.querySelector(SELECTORS.CARD_LINK)?.getAttribute('href') || undefined;
 
     if (cardTitle || cardDomain) {
-      ogp = {
+      return {
         title: cardTitle || undefined,
         domain: cardDomain || undefined,
         url: cardLink,
       };
     }
+    return undefined;
   }
+
+  // Fallback: external link card outside tweet body text
+  const externalLinks = Array.from(
+    article.querySelectorAll<HTMLAnchorElement>('a[href^="http"]')
+  ).filter((link) => !bodyTextEls.some((el) => el.contains(link)));
+
+  for (const link of externalLinks) {
+    let cardContainer: HTMLElement | null = null;
+    if (
+      link.querySelector(SELECTORS.CARD_IMAGE) ||
+      link.querySelector(SELECTORS.CARD_DOMAIN) ||
+      link.querySelector(SELECTORS.TWEET_TEXT_FALLBACK)
+    ) {
+      cardContainer = link;
+    } else if (
+      link.parentElement &&
+      link.parentElement !== article &&
+      !bodyTextEls.some((el) => link.parentElement!.contains(el)) &&
+      (link.parentElement.querySelector(SELECTORS.CARD_IMAGE) ||
+        link.parentElement.querySelector(SELECTORS.CARD_DOMAIN))
+    ) {
+      cardContainer = link.parentElement;
+    }
+
+    if (!cardContainer) continue;
+
+    const cardDomain =
+      cardContainer.querySelector(SELECTORS.CARD_DOMAIN)?.textContent?.trim() || undefined;
+    const rawTitle = cardContainer
+      .querySelector('div[dir="auto"] span, div[dir="auto"]')
+      ?.textContent?.trim();
+    const cardTitle = rawTitle && rawTitle !== cardDomain ? rawTitle : undefined;
+    const cardLink = link.getAttribute('href') || undefined;
+
+    if (cardTitle || cardDomain) {
+      return {
+        title: cardTitle,
+        domain: cardDomain,
+        url: cardLink,
+      };
+    }
+  }
+
+  return undefined;
+}
+
+function detectSensitiveWarning(article: HTMLElement, bodyTextEls: Element[]): boolean {
+  if (article.querySelector(SELECTORS.EMPTY_STATE) || article.querySelector(SELECTORS.SENSITIVE)) {
+    return true;
+  }
+
+  const mediaContainers = article.querySelectorAll(
+    'div[data-testid="tweetPhoto"], [data-testid="videoComponent"], div[aria-labelledby]'
+  );
+  for (const container of mediaContainers) {
+    const cText = container.textContent || '';
+    if (LOCALE_TEXTS.SENSITIVE_WARNINGS.some((warning) => cText.includes(warning))) {
+      return true;
+    }
+    const btnSpan = container.querySelector('button span');
+    const btnText = btnSpan?.textContent || '';
+    if (LOCALE_TEXTS.SHOW_BUTTON_TEXTS.some((btn) => btnText.includes(btn))) {
+      return true;
+    }
+  }
+
+  // Fallback for new UI without data-testid: Show/View button paired with media or warning text
+  const buttons = article.querySelectorAll('button');
+  for (const button of buttons) {
+    if (button.closest('[role="group"]') || bodyTextEls.some((el) => el.contains(button))) {
+      continue;
+    }
+    const btnText = button.textContent?.trim() || '';
+    if (!LOCALE_TEXTS.SHOW_BUTTON_TEXTS.some((label) => btnText.includes(label))) {
+      continue;
+    }
+
+    let container: HTMLElement | null = button.parentElement;
+    for (let depth = 0; depth < 2 && container && container !== article; depth++) {
+      if (
+        bodyTextEls.some((el) => container!.contains(el)) ||
+        container.querySelector(SELECTORS.TIME)
+      ) {
+        break;
+      }
+      const hasMedia = Boolean(container.querySelector(`${SELECTORS.MEDIA_IMAGE}, video`));
+      const cText = container.textContent || '';
+      const hasWarningText = LOCALE_TEXTS.SENSITIVE_WARNINGS.some((w) => cText.includes(w));
+      if (hasMedia || hasWarningText) {
+        return true;
+      }
+      container = container.parentElement;
+    }
+  }
+
+  return false;
+}
+
+function detectReply(article: HTMLElement, bodyTextEls: Element[]): boolean {
+  const replyContainers = article.querySelectorAll('div[id*="id__"]');
+  for (const el of replyContainers) {
+    const replyText = el.textContent || '';
+    if (LOCALE_TEXTS.REPLY_PREFIXES.some((prefix) => replyText.includes(prefix))) {
+      return true;
+    }
+  }
+
+  // Fallback for new UI without RNW id__* attributes
+  const candidateDivs = article.querySelectorAll('div');
+  for (const el of candidateDivs) {
+    if (
+      bodyTextEls.some((body) => body === el || body.contains(el) || el.contains(body)) ||
+      el.querySelector(SELECTORS.TIME)
+    ) {
+      continue;
+    }
+    const trimmed = el.textContent?.trim() || '';
+    if (trimmed && isReplyPrefixText(trimmed)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Robustly extracts structured data and image analysis from any tweet article element
+ */
+export async function extractTweetData(article: HTMLElement): Promise<TweetData> {
+  // 1. Tweet ID
+  const id = getTweetId(article);
+
+  // 2. Author username extraction (primary: User-Name, fallback: profile link structure)
+  const { authorUsername, authorName } = extractAuthor(article);
+
+  // 3. Text extraction (primary: data-testid="tweetText", fallback: structural div[dir="auto"], then innerText)
+  const legacyTextEls = Array.from(article.querySelectorAll(SELECTORS.TWEET_TEXT));
+  const textEls: Element[] =
+    legacyTextEls.length > 0
+      ? legacyTextEls
+      : findFallbackTextElements(article, authorUsername, authorName);
+
+  let text = textEls[0]?.textContent?.trim() || '';
+  let quoteText: string | undefined = undefined;
+
+  if (textEls.length > 1) {
+    quoteText =
+      textEls
+        .slice(1)
+        .map((el) => el.textContent?.trim())
+        .filter(Boolean)
+        .join(' ') || undefined;
+  }
+
+  if (!text) {
+    text = (article as HTMLElement).innerText?.slice(0, 300) || '';
+  }
+
+  // 4. OGP / Link card extraction
+  const ogp = extractOgpCard(article, textEls);
 
   // 5. Image elements (Tweet photos + Link card / OGP thumbnails)
   const imageAlts: string[] = [];
@@ -107,40 +460,13 @@ export async function extractTweetData(article: HTMLElement): Promise<TweetData>
   });
 
   // 6. X official sensitive warning overlay detection (targeted to overlay elements only)
-  let hasSensitiveWarning = false;
-  if (article.querySelector(SELECTORS.EMPTY_STATE) || article.querySelector(SELECTORS.SENSITIVE)) {
-    hasSensitiveWarning = true;
-  } else {
-    const mediaContainers = article.querySelectorAll(
-      'div[data-testid="tweetPhoto"], [data-testid="videoComponent"], div[aria-labelledby]'
-    );
-    for (const container of mediaContainers) {
-      const cText = container.textContent || '';
-      if (LOCALE_TEXTS.SENSITIVE_WARNINGS.some((warning) => cText.includes(warning))) {
-        hasSensitiveWarning = true;
-        break;
-      }
-      const btnSpan = container.querySelector('button span');
-      const btnText = btnSpan?.textContent || '';
-      if (LOCALE_TEXTS.SHOW_BUTTON_TEXTS.some((btn) => btnText.includes(btn))) {
-        hasSensitiveWarning = true;
-        break;
-      }
-    }
-  }
+  const hasSensitiveWarning = detectSensitiveWarning(article, textEls);
 
   // 7. Client-side Vision Analysis
   const vision = await evaluateTweetVision(article, allImgs, hasSensitiveWarning);
 
-  const replyContainers = article.querySelectorAll('div[id*="id__"]');
-  let isReply = false;
-  for (const el of replyContainers) {
-    const replyText = el.textContent || '';
-    if (LOCALE_TEXTS.REPLY_PREFIXES.some((prefix) => replyText.includes(prefix))) {
-      isReply = true;
-      break;
-    }
-  }
+  // 8. Reply detection
+  const isReply = detectReply(article, textEls);
 
   return {
     id,
