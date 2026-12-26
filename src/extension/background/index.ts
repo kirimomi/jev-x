@@ -158,7 +158,11 @@ chrome.runtime.onMessage.addListener((message: ExtensionRequest, sender, sendRes
           nextTrialAt = now + 1000;
           try {
             const candidate = await filterEngine!.evaluateScamTrial(input);
-            sendResponse({ candidate: revision === trialRevision && currentSettings.usageMode === 'scam' && candidate });
+            if (candidate === null || revision !== trialRevision || currentSettings.usageMode !== 'scam') {
+              sendResponse({ candidate: false, paused: true });
+            } else {
+              sendResponse({ candidate, evaluated: true });
+            }
           } catch {
             // No mock fallback or repeated requests if Gemini returns an error.
             nextTrialAt = Math.max(nextTrialAt, Date.now() + 60_000);

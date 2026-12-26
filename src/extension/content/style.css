@@ -285,6 +285,8 @@ article[data-testid="tweet"] div:has(.jev-inspect-badge:hover),
 
 
 
+.jev-scam-candidate.jev-scam-checked { border-color: currentColor; opacity: .66; }
+
 /* Only X's own placement marker can hide a post in the simple modes. */
 .jev-native-ad { display: none !important; }
 

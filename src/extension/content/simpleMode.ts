@@ -87,15 +87,20 @@ function visible(post: HTMLElement): boolean {
     rect.right > 0 && rect.left < window.innerWidth;
 }
 
-function syncMark(post: HTMLElement, anchor: HTMLElement | undefined, candidate: boolean): void {
-  const old = post.querySelector('.' + CANDIDATE_CLASS);
-  if (old && (!candidate || old.nextElementSibling !== anchor)) old.remove();
-  if (!candidate || !anchor || anchor.previousElementSibling?.classList.contains(CANDIDATE_CLASS)) return;
-  const badge = document.createElement('span');
+function syncMark(post: HTMLElement, anchor: HTMLElement | undefined, candidate?: boolean): void {
+  const old = post.querySelector<HTMLElement>('.' + CANDIDATE_CLASS);
+  if (old && (candidate === undefined || old.nextElementSibling !== anchor)) old.remove();
+  if (candidate === undefined || !anchor) return;
+  const badge = old?.nextElementSibling === anchor ? old : document.createElement('span');
+  const label = candidate ? '勧誘の候補' : '確認済み';
+  if (badge.textContent === label && badge.isConnected) return;
   badge.className = CANDIDATE_CLASS;
-  badge.textContent = '勧誘の候補';
-  badge.title = 'AIの試験判定です。この投稿は非表示にしていません。';
-  anchor.before(badge);
+  badge.classList.toggle('jev-scam-checked', !candidate);
+  badge.textContent = label;
+  badge.title = candidate
+    ? 'AIが勧誘の候補と判定しました。投稿は非表示にしていません。'
+    : 'AIの判定が完了しました。勧誘の候補には入りませんでした。';
+  if (!badge.isConnected) anchor.before(badge);
 }
 
 export function scanSimpleMode(): void {
@@ -105,18 +110,18 @@ export function scanSimpleMode(): void {
     const hideAd = ads && shouldHideNativeAd(post);
     post.classList.toggle(AD_CLASS, hideAd);
     if (hideAd || !eligible || !visible(post)) {
-      syncMark(post, undefined, false);
+      syncMark(post, undefined);
       continue;
     }
     const id = getObservablePostId(post);
     const content = id && extractTrialText(post);
     if (!content) {
-      syncMark(post, undefined, false);
+      syncMark(post, undefined);
       continue;
     }
     const key = JSON.stringify([id, content.input]);
     const previous = checked.get(post);
-    syncMark(post, content.anchor, previous?.key === key && previous.candidate);
+    syncMark(post, content.anchor, previous?.key === key ? previous.candidate : undefined);
     if (previous?.key === key || inFlight || requests >= SCAM_TRIAL_MAX_REQUESTS) continue;
     if (Date.now() < nextRequest) {
       scheduleSimpleScan(nextRequest - Date.now());
@@ -130,10 +135,10 @@ export function scanSimpleMode(): void {
       if (tick !== generation || !trial || !post.isConnected || !isScamTrialRoute(location.pathname)) return;
       if (result?.paused) nextRequest = Date.now() + 60_000;
       const latest = extractTrialText(post);
-      if (latest && JSON.stringify([getObservablePostId(post), latest.input]) === key) {
-        const candidate = result?.candidate === true && !result.paused;
-        checked.set(post, { key, candidate });
-        syncMark(post, latest.anchor, candidate && visible(post));
+      if (latest && result?.evaluated === true && typeof result.candidate === 'boolean' && !result.paused &&
+          JSON.stringify([getObservablePostId(post), latest.input]) === key) {
+        checked.set(post, { key, candidate: result.candidate });
+        syncMark(post, latest.anchor, visible(post) ? result.candidate : undefined);
       }
     }).catch(() => {
       if (tick === generation) nextRequest = Date.now() + 60_000;

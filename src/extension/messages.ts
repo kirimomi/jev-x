@@ -36,6 +36,7 @@ export interface EvaluateScamTrialRequest {
 
 export interface EvaluateScamTrialResponse {
   candidate: boolean;
+  evaluated?: true;
   paused?: boolean;
 }
 

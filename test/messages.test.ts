@@ -100,7 +100,7 @@ describe('Background message security validation', () => {
       expect(await call(request, { ...xTab, url: 'https://x.com/i/chat' })).toEqual(paused);
       expect(await call(request, optionsPage)).toEqual(paused);
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(await call(request, xTab)).toEqual({ candidate: true });
+      expect(await call(request, xTab)).toEqual({ candidate: true, evaluated: true });
       expect(await call(request, xTab)).toEqual(paused);
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(storageData).not.toHaveProperty('body');

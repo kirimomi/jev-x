@@ -58,9 +58,11 @@ describe('simple filter policy', () => {
     })));
     vi.stubGlobal('fetch', fetchMock);
     const input = { body: 'テスト用本文', quote: 'テスト用引用', reply: true };
-    expect(await new FilterEngine().evaluateScamTrial(input)).toBe(false);
+    expect(await new FilterEngine().evaluateScamTrial(input)).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await new FilterEngine({ geminiApiKey: 'test-key', engine: 'jev' }).evaluateScamTrial(input)).toBe(true);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ answers: { scam_trial: { type: 'noul' } } })));
+    expect(await new FilterEngine({ geminiApiKey: 'test-key' }).evaluateScamTrial(input)).toBeNull();
     const [url, options] = fetchMock.mock.calls[0];
     expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/decisions');
     expect(JSON.parse(String(options?.body))).toEqual({
@@ -76,7 +78,7 @@ describe('real content entry point', () => {
     vi.useFakeTimers();
     history.replaceState(null, '', '/home');
     document.body.innerHTML = '<div data-testid="placementTracking">' + sample(123, 'Native ad') +
-      '</div>' + sample(456, 'Prompt candidate') + sample(789, 'Another sample');
+      '</div>' + sample(456, 'Prompt candidate') + sample(789, 'Ordinary sample') + sample(999, 'Unavailable') + sample(1234, 'Late response');
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(10, 10, 400, 80));
     const listeners: Array<(m: unknown) => void> = [];
     const pending: Array<(v: unknown) => void> = [];
@@ -101,17 +103,28 @@ describe('real content entry point', () => {
     change('scam', true);
     await vi.advanceTimersByTimeAsync(300);
     expect(send.mock.calls.at(-1)?.[0]).toEqual({ type: 'EVALUATE_SCAM_TRIAL', body: 'Prompt candidate', quote: undefined, reply: false });
-    pending.shift()!({ candidate: true });
+    pending.shift()!({ candidate: true, evaluated: true });
     await vi.advanceTimersByTimeAsync(0);
     expect(posts[1].querySelector('.jev-scam-candidate')?.textContent).toBe('勧誘の候補');
     expect(posts[1].matches('.jev-native-ad, .jev-post-hidden, .jev-post-folded')).toBe(false);
     await vi.advanceTimersByTimeAsync(1300);
     expect(pending).toHaveLength(1);
+    pending.shift()!({ candidate: false, evaluated: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posts[2].querySelector('.jev-scam-checked')?.textContent).toBe('確認済み');
+    expect(posts[2].matches('.jev-native-ad, .jev-post-hidden, .jev-post-folded')).toBe(false);
+    await vi.advanceTimersByTimeAsync(1300);
+    pending.shift()!({ candidate: false, paused: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posts[3].querySelector('.jev-scam-candidate')).toBeNull();
+    posts[3].remove();
+    await vi.advanceTimersByTimeAsync(61000);
+    expect(pending).toHaveLength(1);
     change('ads', true);
-    pending.shift()!({ candidate: true });
+    pending.shift()!({ candidate: true, evaluated: true });
     await vi.advanceTimersByTimeAsync(0);
     expect(document.querySelector('.jev-scam-candidate, .jev-filter-banner')).toBeNull();
     expect(posts[0].classList.contains('jev-native-ad')).toBe(true);
-    expect(send.mock.calls.map(([m]) => m.type)).toEqual(['GET_SETTINGS', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL']);
+    expect(send.mock.calls.map(([m]) => m.type)).toEqual(['GET_SETTINGS', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL']);
   });
 });

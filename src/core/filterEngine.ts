@@ -347,13 +347,14 @@ export class FilterEngine {
    * One POST to the Decisions API. Throws a DecisionsHttpError carrying the
    * HTTP status (and API error code) on failure so callers can classify it.
    */
-  async evaluateScamTrial(input: ScamTrialInput): Promise<boolean> {
-    if (!this.geminiApiKey) return false;
+  async evaluateScamTrial(input: ScamTrialInput): Promise<boolean | null> {
+    if (!this.geminiApiKey) return null;
     const data = await this.callDecisions(formatScamTrialInput(input), {
       scam_trial: { type: 'noul', instructions: SCAM_TRIAL_QUESTION },
     });
     const answer = data.answers?.scam_trial;
-    return answer?.type === 'noul' && isScamTrialCandidate(answer.noul);
+    const score = answer?.type === 'noul' ? answer.noul : undefined;
+    return typeof score === 'number' && score >= 0 && score <= 1 ? isScamTrialCandidate(score) : null;
   }
 
   private async callDecisions(
