@@ -285,18 +285,28 @@ article[data-testid="tweet"] div:has(.jev-inspect-badge:hover),
 
 
 
-.jev-scam-candidate.jev-scam-checked { border-color: currentColor; opacity: .66; }
-
 /* Only X's own placement marker can hide a post in the simple modes. */
 .jev-native-ad { display: none !important; }
 
+.jev-scam-anchor { position: relative; }
+
 .jev-scam-candidate {
-  display: inline-block;
-  font: 600 11px/1.25 system-ui, sans-serif;
-  border: 1px solid #a67127;
-  border-radius: 5px;
-  color: inherit;
-  padding: 1px 4px;
-  margin-block: 2px;
-  pointer-events: none;
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 14px;
+  block-size: 14px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: #a05e14;
+  color: #fff;
+  font: 700 10px/1 system-ui, sans-serif;
+  cursor: inherit;
+  user-select: none;
 }
+
+.jev-scam-candidate.jev-scam-checked { background: #526471; }

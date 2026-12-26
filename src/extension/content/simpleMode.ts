@@ -1,10 +1,11 @@
 import { isScamTrialRoute, prepareScamTrialInput, SCAM_TRIAL_MAX_REQUESTS, type ScamTrialInput } from '../../core/scamTrial.js';
 import { sendExtensionMessage } from '../messages.js';
-import { findTweetArticles, getObservablePostId } from './dom/extract.js';
+import { findTweetArticles, findUserAvatar, getObservablePostId } from './dom/extract.js';
 
 const AD = '[data-testid="placementTracking"]';
 const AD_CLASS = 'jev-native-ad';
 const CANDIDATE_CLASS = 'jev-scam-candidate';
+const BADGE_ANCHOR = 'jev-scam-anchor';
 const TEXT_SELECTOR = 'div[data-testid="tweetText"], div[lang][dir]';
 const NON_POST_BODY = 'a, button, [role="button"], [data-testid*="card"], [data-testid="User-Name"], [data-testid="socialContext"]';
 const PROTECTED = '[data-testid="icon-lock"], [data-testid="protectedIcon"], [aria-label="Protected account"], [aria-label="非公開アカウント"]';
@@ -65,7 +66,7 @@ export function setSimpleMode(hideAds: boolean, runTrial: boolean): void {
   checked = new WeakMap();
   if (timer !== undefined) window.clearTimeout(timer);
   timer = undefined;
-  document.querySelectorAll('.' + CANDIDATE_CLASS).forEach((mark) => mark.remove());
+  document.querySelectorAll('.' + CANDIDATE_CLASS).forEach((mark) => removeMark(mark));
   if (!ads) document.querySelectorAll('.' + AD_CLASS).forEach((ad) => ad.classList.remove(AD_CLASS));
   scheduleSimpleScan();
 }
@@ -87,20 +88,34 @@ function visible(post: HTMLElement): boolean {
     rect.right > 0 && rect.left < window.innerWidth;
 }
 
-function syncMark(post: HTMLElement, anchor: HTMLElement | undefined, candidate?: boolean): void {
+function removeMark(mark: Element): void {
+  const parent = mark.parentElement;
+  mark.remove();
+  parent?.classList.remove(BADGE_ANCHOR);
+}
+
+function syncMark(post: HTMLElement, candidate?: boolean): void {
   const old = post.querySelector<HTMLElement>('.' + CANDIDATE_CLASS);
-  if (old && (candidate === undefined || old.nextElementSibling !== anchor)) old.remove();
+  const avatar = candidate === undefined ? null : findUserAvatar(post);
+  // Never fall back to inserting a badge into the post flow without an avatar.
+  const anchor = avatar && avatar !== post && avatar.tagName !== 'IMG' ? avatar : null;
+  if (old && (!anchor || old.parentElement !== anchor)) removeMark(old);
   if (candidate === undefined || !anchor) return;
-  const badge = old?.nextElementSibling === anchor ? old : document.createElement('span');
+
+  const badge = old?.parentElement === anchor ? old : document.createElement('span');
   const label = candidate ? '勧誘の候補' : '確認済み';
-  if (badge.textContent === label && badge.isConnected) return;
+  if (badge.isConnected && badge.getAttribute('aria-label') === label) return;
   badge.className = CANDIDATE_CLASS;
   badge.classList.toggle('jev-scam-checked', !candidate);
-  badge.textContent = label;
-  badge.title = candidate
-    ? 'AIが勧誘の候補と判定しました。投稿は非表示にしていません。'
-    : 'AIの判定が完了しました。勧誘の候補には入りませんでした。';
-  if (!badge.isConnected) anchor.before(badge);
+  badge.setAttribute('role', 'img');
+  badge.setAttribute('aria-label', label);
+  badge.textContent = candidate ? '!' : '✓';
+  badge.title = candidate ? '勧誘の候補：AIの試験判定。非表示にはしていません。' : '確認済み：勧誘の候補には入りませんでした。';
+  if (!badge.isConnected) {
+    const position = getComputedStyle(anchor).position;
+    if (!position || position === 'static') anchor.classList.add(BADGE_ANCHOR);
+    anchor.appendChild(badge);
+  }
 }
 
 export function scanSimpleMode(): void {
@@ -121,7 +136,7 @@ export function scanSimpleMode(): void {
     }
     const key = JSON.stringify([id, content.input]);
     const previous = checked.get(post);
-    syncMark(post, content.anchor, previous?.key === key ? previous.candidate : undefined);
+    syncMark(post, previous?.key === key ? previous.candidate : undefined);
     if (previous?.key === key || inFlight || requests >= SCAM_TRIAL_MAX_REQUESTS) continue;
     if (Date.now() < nextRequest) {
       scheduleSimpleScan(nextRequest - Date.now());
@@ -138,7 +153,7 @@ export function scanSimpleMode(): void {
       if (latest && result?.evaluated === true && typeof result.candidate === 'boolean' && !result.paused &&
           JSON.stringify([getObservablePostId(post), latest.input]) === key) {
         checked.set(post, { key, candidate: result.candidate });
-        syncMark(post, latest.anchor, visible(post) ? result.candidate : undefined);
+        syncMark(post, visible(post) ? result.candidate : undefined);
       }
     }).catch(() => {
       if (tick === generation) nextRequest = Date.now() + 60_000;

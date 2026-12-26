@@ -7,7 +7,7 @@ import { extractTrialText, shouldHideNativeAd } from '../src/extension/content/s
 
 const read = (name: string) => readFileSync(new URL('./fixtures/' + name, import.meta.url), 'utf8');
 const sample = (id: number, body: string) =>
-  '<div role="article"><a href="/sample/status/' + id + '"></a><article role="none"><div lang="ja" dir="auto">' + body + '</div></article></div>';
+  '<div role="article"><a href="/sample/status/' + id + '"></a><article role="none"><div class="sample-avatar"><a href="/sample"><img src="https://pbs.twimg.com/profile_images/sample.jpg"></a></div><div lang="ja" dir="auto">' + body + '</div></article></div>';
 const article = (selector = '[role="article"]') => document.querySelector<HTMLElement>(selector)!;
 
 afterEach(() => {
@@ -77,6 +77,9 @@ describe('real content entry point', () => {
   it('defaults to ads without AI, runs an opt-in marking-only trial and drops late results', async () => {
     vi.useFakeTimers();
     history.replaceState(null, '', '/home');
+    const css = document.createElement('style');
+    css.textContent = readFileSync('src/extension/content/style.css', 'utf8');
+    document.head.append(css);
     document.body.innerHTML = '<div data-testid="placementTracking">' + sample(123, 'Native ad') +
       '</div>' + sample(456, 'Prompt candidate') + sample(789, 'Ordinary sample') + sample(999, 'Unavailable') + sample(1234, 'Late response');
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(10, 10, 400, 80));
@@ -105,13 +108,19 @@ describe('real content entry point', () => {
     expect(send.mock.calls.at(-1)?.[0]).toEqual({ type: 'EVALUATE_SCAM_TRIAL', body: 'Prompt candidate', quote: undefined, reply: false });
     pending.shift()!({ candidate: true, evaluated: true });
     await vi.advanceTimersByTimeAsync(0);
-    expect(posts[1].querySelector('.jev-scam-candidate')?.textContent).toBe('勧誘の候補');
+    const badge = posts[1].querySelector<HTMLElement>('.sample-avatar > .jev-scam-candidate')!;
+    expect(badge.textContent).toBe('!');
+    expect(badge.getAttribute('aria-label')).toBe('勧誘の候補');
+    expect(badge.parentElement?.classList.contains('jev-scam-anchor')).toBe(true);
+    expect(posts[1].querySelector('[lang="ja"]')?.previousElementSibling).toBe(badge.parentElement);
+    expect(getComputedStyle(badge).position).toBe('absolute');
     expect(posts[1].matches('.jev-native-ad, .jev-post-hidden, .jev-post-folded')).toBe(false);
     await vi.advanceTimersByTimeAsync(1300);
     expect(pending).toHaveLength(1);
     pending.shift()!({ candidate: false, evaluated: true });
     await vi.advanceTimersByTimeAsync(0);
-    expect(posts[2].querySelector('.jev-scam-checked')?.textContent).toBe('確認済み');
+    expect(posts[2].querySelector('.sample-avatar > .jev-scam-checked')?.textContent).toBe('✓');
+    expect(posts[2].querySelector('.jev-scam-checked')?.getAttribute('aria-label')).toBe('確認済み');
     expect(posts[2].matches('.jev-native-ad, .jev-post-hidden, .jev-post-folded')).toBe(false);
     await vi.advanceTimersByTimeAsync(1300);
     pending.shift()!({ candidate: false, paused: true });
@@ -123,7 +132,8 @@ describe('real content entry point', () => {
     change('ads', true);
     pending.shift()!({ candidate: true, evaluated: true });
     await vi.advanceTimersByTimeAsync(0);
-    expect(document.querySelector('.jev-scam-candidate, .jev-filter-banner')).toBeNull();
+    expect(document.querySelector('.jev-scam-candidate, .jev-scam-anchor, .jev-filter-banner')).toBeNull();
+    css.remove();
     expect(posts[0].classList.contains('jev-native-ad')).toBe(true);
     expect(send.mock.calls.map(([m]) => m.type)).toEqual(['GET_SETTINGS', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL']);
   });

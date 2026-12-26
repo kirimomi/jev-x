@@ -145,7 +145,7 @@ export function getTweetId(article: HTMLElement): string {
 function hasTextOutsideBadge(element: HTMLElement): boolean {
   const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if (node.textContent?.trim() && !node.parentElement?.closest(SELECTORS.INSPECT_BADGE)) {
+    if (node.textContent?.trim() && !node.parentElement?.closest(SELECTORS.INSPECT_BADGE + ', .jev-scam-candidate')) {
       return true;
     }
   }
