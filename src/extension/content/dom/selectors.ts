@@ -7,6 +7,7 @@ export const ATTRS = {
 export const SELECTORS = {
   TWEET: 'article[data-testid="tweet"]',
   TWEET_ARTICLE: 'article',
+  TWEET_WRAPPER: 'div[role="article"]',
   TIME: 'time',
   STATUS_LINK: 'a[href*="/status/"]',
   PROFILE_LINK: 'a[href^="/"]',

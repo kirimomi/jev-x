@@ -205,7 +205,7 @@ article[data-testid="tweet"] [data-testid="Tweet-User-Avatar"] {
 }
 
 article[data-testid="tweet"] div:has(.jev-inspect-badge:hover),
-article[data-jev-processed] div:has(.jev-inspect-badge:hover) {
+[data-jev-processed] div:has(.jev-inspect-badge:hover) {
   z-index: 100 !important;
 }
 

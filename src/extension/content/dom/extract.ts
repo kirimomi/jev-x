@@ -21,19 +21,71 @@ const RESERVED_PROFILE_PATHS = new Set([
   'privacy',
 ]);
 
+const STATUS_PATH = /^\/([A-Za-z0-9_]+)\/status\/(\d+)\/?$/;
+
+function matchStatusLink(link: Element): RegExpMatchArray | null {
+  const href = link.getAttribute('href');
+  if (!href) return null;
+  try {
+    const url = new URL(href, 'https://x.com');
+    return url.protocol === 'https:' && ['x.com', 'twitter.com'].includes(url.hostname)
+      ? url.pathname.match(STATUS_PATH)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// The timeline uses a role=article wrapper with a direct overlay permalink.
+function getWrapperStatus(wrapper: Element): RegExpMatchArray | null {
+  if (!wrapper.matches(SELECTORS.TWEET_WRAPPER)) return null;
+  for (const child of wrapper.children) {
+    if (!child.matches(SELECTORS.STATUS_LINK)) continue;
+    const match = matchStatusLink(child);
+    if (match) return match;
+  }
+  return null;
+}
+
+// The focused post on a status page is an article with a self permalink,
+// but no role=article wrapper or time element. Match the current route and
+// require a link owned by this article, not its embedded quote.
+function getDetailStatus(article: Element): RegExpMatchArray | null {
+  if (!article.matches('article:not([role="none"])')) return null;
+  const current = article.ownerDocument.location?.pathname.match(STATUS_PATH);
+  if (!current) return null;
+  const statusPath = `/status/${current[2]}`;
+  for (const link of article.querySelectorAll(`a[href*="${statusPath}"]`)) {
+    if (link.closest('article') !== article) continue;
+    const status = matchStatusLink(link);
+    if (status && status[2] === current[2] && status[1].toLowerCase() === current[1].toLowerCase()) {
+      return status;
+    }
+  }
+  return null;
+}
+
+function getOwnStatus(article: Element): RegExpMatchArray | null {
+  return getWrapperStatus(article) ?? getDetailStatus(article);
+}
+
 /**
  * Determines whether an element is a tweet/post article.
  * Primary: legacy article[data-testid="tweet"].
  * Fallback (new X web UI without data-testid): <article> containing both a status link and a <time> element.
  */
 export function isTweetArticle(el: Element): boolean {
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    if (parent.matches(SELECTORS.TWEET) || getOwnStatus(parent)) return false;
+  }
   if (el.matches(SELECTORS.TWEET)) {
     return true;
   }
-  if (el.tagName !== 'ARTICLE') {
+  if (el.matches(SELECTORS.TWEET_WRAPPER)) return getWrapperStatus(el) !== null;
+  if (el.tagName !== 'ARTICLE' || el.getAttribute('role') === 'none') {
     return false;
   }
-  return Boolean(el.querySelector(SELECTORS.STATUS_LINK) && el.querySelector(SELECTORS.TIME));
+  return getDetailStatus(el) !== null || Boolean(el.querySelector(SELECTORS.STATUS_LINK) && el.querySelector(SELECTORS.TIME));
 }
 
 /**
@@ -43,11 +95,12 @@ export function findTweetArticles(
   root: ParentNode = document,
   options?: { processed?: boolean }
 ): HTMLElement[] {
-  let selector: string = SELECTORS.TWEET_ARTICLE;
+  const candidates = `:is(${SELECTORS.TWEET_ARTICLE}, ${SELECTORS.TWEET_WRAPPER})`;
+  let selector = candidates;
   if (options?.processed === true) {
-    selector = `${SELECTORS.TWEET_ARTICLE}[${ATTRS.PROCESSED}]`;
+    selector = `${candidates}[${ATTRS.PROCESSED}]`;
   } else if (options?.processed === false) {
-    selector = `${SELECTORS.TWEET_ARTICLE}:not([${ATTRS.PROCESSED}])`;
+    selector = `${candidates}:not([${ATTRS.PROCESSED}])`;
   }
   return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(isTweetArticle);
 }
@@ -56,6 +109,8 @@ export function findTweetArticles(
  * Extracts status ID from tweet article or generates a unique fallback ID
  */
 export function getTweetId(article: HTMLElement): string {
+  const ownStatus = getOwnStatus(article);
+  if (ownStatus) return ownStatus[2];
   const timeEl = article.querySelector(SELECTORS.TIME);
   const linkEl = timeEl?.closest(SELECTORS.STATUS_LINK) || article.querySelector(SELECTORS.STATUS_LINK);
   const href = linkEl?.getAttribute('href') || '';
@@ -123,6 +178,8 @@ function parseProfileHandle(href: string | null): string | null {
 }
 
 function getStatusAuthorHandle(article: HTMLElement): string | null {
+  const ownStatus = getOwnStatus(article);
+  if (ownStatus) return ownStatus[1];
   const timeEl = article.querySelector(SELECTORS.TIME);
   const linkEl = timeEl?.closest(SELECTORS.STATUS_LINK) || article.querySelector(SELECTORS.STATUS_LINK);
   const href = linkEl?.getAttribute('href') || '';
@@ -199,8 +256,11 @@ function findFallbackTextElements(
   authorUsername: string,
   authorName?: string
 ): HTMLElement[] {
+  const selector = getOwnStatus(article)
+    ? `${SELECTORS.TWEET_TEXT_FALLBACK}, div[lang][dir]`
+    : SELECTORS.TWEET_TEXT_FALLBACK;
   const candidates = Array.from(
-    article.querySelectorAll<HTMLElement>(SELECTORS.TWEET_TEXT_FALLBACK)
+    article.querySelectorAll<HTMLElement>(selector)
   ).filter((el) => {
     const trimmed = el.textContent?.trim() || '';
     if (!trimmed) return false;
