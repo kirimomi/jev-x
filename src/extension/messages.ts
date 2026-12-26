@@ -27,6 +27,18 @@ export interface EvaluateTweetsResultMessage {
   showFoldBanner?: boolean;
 }
 
+export interface EvaluateScamTrialRequest {
+  type: 'EVALUATE_SCAM_TRIAL';
+  body: string;
+  quote?: string;
+  reply: boolean;
+}
+
+export interface EvaluateScamTrialResponse {
+  candidate: boolean;
+  paused?: boolean;
+}
+
 export interface GetSettingsRequest {
   type: 'GET_SETTINGS';
 }
@@ -60,6 +72,7 @@ export interface PatchSettingsResponse {
 export interface SettingsUpdatedMessage {
   type: 'SETTINGS_UPDATED';
   settings: UserFilterSettings;
+  hasGeminiApiKey: boolean;
 }
 
 export interface SetObservationRequest {
@@ -93,6 +106,7 @@ export interface ErrorResponse {
 
 export type ExtensionRequest =
   | EvaluateTweetsRequest
+  | EvaluateScamTrialRequest
   | GetSettingsRequest
   | SaveSettingsRequest
   | PatchSettingsRequest
@@ -102,6 +116,7 @@ export type ExtensionRequest =
 
 export type MessageMap = {
   EVALUATE_TWEETS: { request: EvaluateTweetsRequest; response: EvaluateTweetsResponse };
+  EVALUATE_SCAM_TRIAL: { request: EvaluateScamTrialRequest; response: EvaluateScamTrialResponse };
   GET_SETTINGS: { request: GetSettingsRequest; response: GetSettingsResponse };
   SAVE_SETTINGS: { request: SaveSettingsRequest; response: SaveSettingsResponse };
   PATCH_SETTINGS: { request: PatchSettingsRequest; response: PatchSettingsResponse };

@@ -14,10 +14,10 @@ async function initPopup() {
     const res: GetSettingsResponse = await chrome.runtime.sendMessage(req);
 
     if (res) {
-      const observing = res.settings.usageMode === 'observe';
-      if (observing) {
+      const mode = res.settings.usageMode;
+      if (mode && mode !== 'filter') {
         for (const row of document.querySelectorAll<HTMLElement>('.toggle-row')) row.hidden = true;
-        apiStatusBadge.textContent = '観察中';
+        apiStatusBadge.textContent = mode === 'scam' ? (res.hasGeminiApiKey ? '勧誘の候補を表示中' : 'Geminiキー未設定・広告のみ') : mode === 'observe' ? '観察中' : '広告だけ非表示';
         apiStatusBadge.className = 'status-badge';
         return;
       }

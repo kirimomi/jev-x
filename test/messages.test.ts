@@ -50,7 +50,10 @@ describe('Background message security validation', () => {
     await import('../src/extension/background/index.js');
   });
 
-  it('stops both evaluation requests and image analysis in observation mode', async () => {
+  const optionsPage = { id: 'valid-extension-id', url: 'chrome-extension://valid-extension-id/options.html' };
+  const call = (message: ExtensionRequest, sender: chrome.runtime.MessageSender = optionsPage) => new Promise((resolve) => messageHandler(message, sender, resolve));
+
+  it('stops both evaluation requests and image analysis in ads-only mode', async () => {
     const sender = { id: 'valid-extension-id', url: 'https://x.com/home' };
     const evaluate = new Promise((resolve) => messageHandler({
       type: 'EVALUATE_TWEETS', tweets: [{ id: '12345', text: 'synthetic fixture', authorUsername: 'sample' }],
@@ -63,6 +66,7 @@ describe('Background message security validation', () => {
   });
 
   it('stores only explicitly marked IDs, not extra fields; other origins cannot record', async () => {
+    await call({ type: 'PATCH_SETTINGS', patch: { usageMode: 'observe' } });
     const sender = { id: 'valid-extension-id', url: 'https://x.com/home' };
     const message = { type: 'SET_OBSERVATION', postId: '12345', marked: true, text: 'not retained' } as const;
     expect(await new Promise((resolve) => messageHandler(message, sender, resolve)))
@@ -75,6 +79,34 @@ describe('Background message security validation', () => {
     expect(await new Promise((resolve) => messageHandler({ ...message, marked: false }, options, resolve)))
       .toEqual({ postIds: [] });
     expect(storageData[OBSERVATION_KEY]).toEqual([]);
+  });
+
+  it('only sends text to Gemini from an X tab after explicit trial selection and key setup', async () => {
+    const request = { type: 'EVALUATE_SCAM_TRIAL', body: 'Synthetic text', reply: false } as const;
+    const xTab = { id: 'valid-extension-id', url: 'https://x.com/home', tab: { id: 42 } as chrome.tabs.Tab };
+    const externalTab = { ...xTab, url: 'https://example.org/' };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      answers: { scam_trial: { type: 'noul', noul: 0.9 } },
+    })));
+    try {
+      const paused = { candidate: false, paused: true };
+      expect(await call(request, xTab)).toEqual(paused);
+      await call({ type: 'PATCH_SETTINGS', patch: { usageMode: 'scam' } });
+      expect(await call(request, xTab)).toEqual(paused);
+      await call({ type: 'SAVE_SETTINGS', settings: { ...getDefaultUserSettings(), usageMode: 'ads' }, geminiApiKey: 'fake-key' });
+      expect(await call(request, xTab)).toEqual(paused);
+      await call({ type: 'PATCH_SETTINGS', patch: { usageMode: 'scam' } });
+      expect(await call(request, externalTab)).toEqual(paused);
+      expect(await call(request, { ...xTab, url: 'https://x.com/i/chat' })).toEqual(paused);
+      expect(await call(request, optionsPage)).toEqual(paused);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(await call(request, xTab)).toEqual({ candidate: true });
+      expect(await call(request, xTab)).toEqual(paused);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(storageData).not.toHaveProperty('body');
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it('rejects messages from invalid sender id', async () => {

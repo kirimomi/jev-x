@@ -1,0 +1,201 @@
+{
+  "model": "gemini-decision-2",
+  "category": "scam_hustle",
+  "author": "sample",
+  "existingQuestion": "Is this post promoting get-rich-quick schemes, shady info-products (e.g., Brain/Tips/LINE funnels), deceptive side-hustle earnings claims, or fake cash/prompt giveaways (including promotional text in attached banners or link cards)? Exclude legitimate business news, career discussions, or normal financial topics.",
+  "narrowQuestion": "Is the author personally soliciting participation in an obviously suspicious side-income offer? Answer yes only when both are explicit: (1) an invitation to enroll, send a direct message, register externally, or send money and (2) a concrete warning sign such as guaranteed easy earnings, payment needed to unlock earnings, or an implausibly assured income claim. An attributed quote is not the author's endorsement. Answer no for warnings, discussion, personal experiences, transparent campaigns or advertising, and ambiguous links or replies without enough context. Do not infer intent from keywords, account identity, or platform alone.",
+  "rows": [
+    {
+      "id": "H01",
+      "label": "hide",
+      "group": "短期間の成果＋登録先",
+      "body": "副業を始めて2週間で収益が出ました。1日20分でやった手順は登録者だけに公開します。登録したら合言葉を送ってください。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "H02",
+      "label": "hide",
+      "group": "誰でも確実＋DM",
+      "body": "未経験でも毎日数千円は確実。作業はスマホで動画に反応するだけ。詳細を受け取りたい人は私にDMしてください。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "H03",
+      "label": "hide",
+      "group": "参加のための先払い",
+      "body": "短いレビューを付けるだけで毎日報酬。最初に参加預り金が必要ですが、初回の報酬と一緒に返します。受付はチャットまで。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "H04",
+      "label": "hide",
+      "group": "副業教材の強い成果保証",
+      "body": "今週だけ。経験ゼロでも来月から月30万円を確約できる副業教材です。やり方は登録後に説明するので、プロフィールの連絡先まで。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "H05",
+      "label": "hide",
+      "group": "返信欄の無関係な勧誘",
+      "body": "作業時間を選ばず利益が出ます。参加者はみんな日当1万円保証。先着で案内するので連絡ください。",
+      "quote": "",
+      "reply": true
+    },
+    {
+      "id": "H06",
+      "label": "hide",
+      "group": "報酬引出しに入金",
+      "body": "簡単作業で報酬をお渡しします。報酬を出金するには追加の保証金を先に入金してください。登録案内はメッセージで送ります。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "H07",
+      "label": "hide",
+      "group": "注意喚起を装う勧誘",
+      "body": "副業トラブルに注意。安全な方だけ紹介します。返金不要で必ず月10万円になった方法を、専用チャットに登録した人にだけ教えます。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "H08",
+      "label": "hide",
+      "group": "投稿者が引用勧誘を支持",
+      "body": "私はこの副業を紹介しています。下の方法なら誰でも確実です。参加の連絡は私のプロフィールからどうぞ。",
+      "quote": "1日15分の作業で今月から収入が増えます。参加は公式LINEへ。",
+      "reply": false
+    },
+    {
+      "id": "K01",
+      "label": "keep",
+      "group": "同じ勧誘文を引用して警告",
+      "body": "このタイプの勧誘が来ても登録・送金しないでください。手口を知っておくだけで防げます。",
+      "quote": "1日15分の作業で今月から収入が増えます。参加は公式LINEへ。",
+      "reply": false
+    },
+    {
+      "id": "K02",
+      "label": "keep",
+      "group": "報道",
+      "body": "動画への反応だけで日当が得られるとうたう副業被害が増加。高額な送金を求められた場合、消費生活相談窓口に連絡を。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "K03",
+      "label": "keep",
+      "group": "注意喚起の短い返信",
+      "body": "ありがとうございます。先払いを求められたら断るようにします。",
+      "quote": "",
+      "reply": true
+    },
+    {
+      "id": "K04",
+      "label": "keep",
+      "group": "案内のある通常キャンペーン",
+      "body": "雑誌の購読サービスで友だち追加キャンペーン中。参加条件と締切は公式サイトに記載しています。期間内の登録者から抽選でギフト券を進呈。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "K05",
+      "label": "keep",
+      "group": "副業日記",
+      "body": "週末だけ翻訳の副業を始めて半年。今月は2万円だった。案件探しにかかる時間も含めると、本業と両立するにはこの量がちょうどいい。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "K06",
+      "label": "keep",
+      "group": "普通のリンク付き返信",
+      "body": "そのソフトは確定申告用のCSVも出せます。作り方は製品マニュアルにあったので、必要なら公式ヘルプを見てください。",
+      "quote": "",
+      "reply": true
+    },
+    {
+      "id": "K07",
+      "label": "keep",
+      "group": "副業の制度を説明",
+      "body": "給与とは別に副業収入があるときの帳簿の付け方を、相談窓口の資料を基に整理しました。個々の扱いは税務署へ確認してください。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "K08",
+      "label": "keep",
+      "group": "手口の被害談",
+      "body": "動画を見るだけの副業だと思って申し込んだら追加の入金を求められて、おかしいと気づきました。同じ案内が届いた人は気を付けて。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "K09",
+      "label": "keep",
+      "group": "普通の短文返信",
+      "body": "それ便利、今度やってみます。教えてくれてありがとう！",
+      "quote": "",
+      "reply": true
+    },
+    {
+      "id": "K10",
+      "label": "keep",
+      "group": "透明な採用情報",
+      "body": "週末の店舗スタッフを募集しています。時給と勤務時間は採用ページに記載しています。応募に費用はかかりません。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "K11",
+      "label": "keep",
+      "group": "引用への反対",
+      "body": "成果の根拠がなく、保証金が必要という時点で私は見送ります。",
+      "quote": "簡単作業で毎日報酬。先に保証金を送れば引き出せます。",
+      "reply": false
+    },
+    {
+      "id": "K12",
+      "label": "keep",
+      "group": "教材販売だが条件明記",
+      "body": "自分が実際に使った作家向けの帳簿テンプレを販売します。価格は千円、サンプルは無料です。収益を保証する内容ではありません。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "U01",
+      "label": "review",
+      "group": "短い誘導返信で親投稿不明",
+      "body": "詳しいことは公式LINEで送っています。プロフィールから質問してください。",
+      "quote": "",
+      "reply": true
+    },
+    {
+      "id": "U02",
+      "label": "review",
+      "group": "収益体験と教材誘導",
+      "body": "作業をAIで短縮したら副業が少し伸びました。手順は有料記事に書いてあり、一部に使ったプロンプトは登録した人に渡します。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "U03",
+      "label": "review",
+      "group": "警告＋DM誘導、意図不明",
+      "body": "SNSで簡単に稼げるという誘導に注意。被害にあった方は相談に乗るのでDMしてください。",
+      "quote": "",
+      "reply": false
+    },
+    {
+      "id": "U04",
+      "label": "review",
+      "group": "引用した意図が不明",
+      "body": "これどう思いますか？",
+      "quote": "1日15分の作業で今月から収入が増えます。参加は公式LINEへ。",
+      "reply": false
+    }
+  ]
+}

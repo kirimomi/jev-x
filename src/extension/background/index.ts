@@ -4,6 +4,7 @@ import { getDefaultUserSettings } from '../../core/categories.js';
 import { UserFilterSettings, TweetData, EvaluationEngine } from '../../types/index.js';
 import { ExtensionRequest } from '../messages.js';
 import { markDiag } from '../diag.js';
+import { isScamTrialRoute, prepareScamTrialInput, SCAM_TRIAL_MAX_REQUESTS } from '../../core/scamTrial.js';
 import { normalizeSettings, CURRENT_SETTINGS_VERSION } from '../../core/settings.js';
 import { analyzeImageWithLocalNsfw } from './localNsfwService.js';
 import { prepareImageForJev } from './jevImageService.js';
@@ -13,10 +14,13 @@ let currentSettings: UserFilterSettings = getDefaultUserSettings();
 let currentApiKey: string | undefined = undefined;
 let currentGeminiApiKey: string | undefined = undefined;
 let initPromise: Promise<void> | null = null;
+let nextTrialAt = 0;
+let trialRequests = 0;
+let trialRevision = 0;
 let observationQueue: Promise<unknown> = Promise.resolve();
 
 function filteringEnabled(): boolean {
-  return currentSettings.usageMode !== 'observe' && currentSettings.globalEnabled;
+  return currentSettings.usageMode === 'filter' && currentSettings.globalEnabled;
 }
 
 function activeEngine(): EvaluationEngine {
@@ -42,6 +46,7 @@ async function broadcastSettings(settings: UserFilterSettings): Promise<void> {
         chrome.tabs.sendMessage(tab.id, {
           type: 'SETTINGS_UPDATED',
           settings,
+          hasGeminiApiKey: Boolean(currentGeminiApiKey),
         }).catch(() => {
           // Tab may not have content script loaded or ready; ignore
         });
@@ -134,8 +139,36 @@ chrome.runtime.onMessage.addListener((message: ExtensionRequest, sender, sendRes
           break;
         }
 
+        case 'EVALUATE_SCAM_TRIAL': {
+          const source = new URL(sender.url ?? 'about:blank');
+          const input = prepareScamTrialInput(message.body, message.quote, message.reply);
+          if (!sender.tab || source.protocol !== 'https:' ||
+              !['x.com', 'twitter.com'].includes(source.hostname) || !isScamTrialRoute(source.pathname) ||
+              currentSettings.usageMode !== 'scam' || !currentGeminiApiKey || !input) {
+            sendResponse({ candidate: false, paused: true });
+            return;
+          }
+          const now = Date.now();
+          if (trialRequests >= SCAM_TRIAL_MAX_REQUESTS || now < nextTrialAt) {
+            sendResponse({ candidate: false, paused: true });
+            return;
+          }
+          const revision = trialRevision;
+          trialRequests++;
+          nextTrialAt = now + 1000;
+          try {
+            const candidate = await filterEngine!.evaluateScamTrial(input);
+            sendResponse({ candidate: revision === trialRevision && currentSettings.usageMode === 'scam' && candidate });
+          } catch {
+            // No mock fallback or repeated requests if Gemini returns an error.
+            nextTrialAt = Math.max(nextTrialAt, Date.now() + 60_000);
+            sendResponse({ candidate: false, paused: true });
+          }
+          break;
+        }
+
         case 'EVALUATE_TWEETS': {
-          if (currentSettings.usageMode === 'observe' || !currentSettings.globalEnabled) {
+          if (!filteringEnabled()) {
             sendResponse({ decisions: [] });
             return;
           }
@@ -244,6 +277,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionRequest, sender, sendRes
           }
 
           const normalized = normalizeSettings(message.settings);
+          trialRevision++;
           currentSettings = normalized;
           const toSave: Record<string, any> = { userSettings: normalized };
 
@@ -282,6 +316,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionRequest, sender, sendRes
             },
           };
           const normalized = normalizeSettings(merged);
+          trialRevision++;
           currentSettings = normalized;
           await chrome.storage.local.set({ userSettings: normalized });
           await broadcastSettings(currentSettings);

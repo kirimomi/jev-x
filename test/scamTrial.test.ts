@@ -1,0 +1,117 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FilterEngine, buildTweetState } from '../src/core/filterEngine.js';
+import { normalizeSettings } from '../src/core/settings.js';
+import { formatScamTrialInput, prepareScamTrialInput, SCAM_TRIAL_QUESTION, isScamTrialCandidate } from '../src/core/scamTrial.js';
+import { extractTrialText, shouldHideNativeAd } from '../src/extension/content/simpleMode.js';
+
+const read = (name: string) => readFileSync(new URL('./fixtures/' + name, import.meta.url), 'utf8');
+const sample = (id: number, body: string) =>
+  '<div role="article"><a href="/sample/status/' + id + '"></a><article role="none"><div lang="ja" dir="auto">' + body + '</div></article></div>';
+const article = (selector = '[role="article"]') => document.querySelector<HTMLElement>(selector)!;
+
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('simple filter policy', () => {
+  it('hides an explicit native placement but not text saying Ad or a quoted marker', () => {
+    document.body.innerHTML = '<div data-testid="placementTracking">' + sample(123, 'Paid placement') +
+      '</div>' + sample(456, '広告です') +
+      sample(789, 'これは注意喚起です<div role="link"><span data-testid="placementTracking"></span></div>');
+    const posts = document.querySelectorAll<HTMLElement>('[role="article"]');
+    expect([...posts].map(shouldHideNativeAd)).toEqual([true, false, false]);
+  });
+
+  it('separates current author text and quoted text; skips ambiguous and locked posts', () => {
+    document.body.innerHTML = read('tweet-current-timeline.html');
+    const post = article('#post');
+    expect(extractTrialText(post)?.input).toEqual({
+      body: 'Main post body', quote: 'Quoted post body', reply: false,
+    });
+    post.querySelector('div[lang]')!.remove();
+    expect(extractTrialText(post)).toBeNull();
+    document.body.innerHTML = sample(123, '試験用の本文');
+    article('article').insertAdjacentHTML('afterbegin', '<svg aria-label="Protected account"></svg>');
+    expect(extractTrialText(article())).toBeNull();
+  });
+
+  it('matches the tested question and formats separated, bounded text', () => {
+    const pilot = JSON.parse(read('decision-pilot-2026-12-26.json'));
+    expect(SCAM_TRIAL_QUESTION).toBe(pilot.narrowQuestion);
+    const input = prepareScamTrialInput('詳細は @poster https://t.co/example', '元の投稿', true)!;
+    const expected = buildTweetState({
+      id: '123', authorUsername: 'sample', text: '詳細は @[user] [URL]', quoteText: '元の投稿', isReply: true,
+    });
+    expect(formatScamTrialInput(input)).toBe(expected);
+    expect(prepareScamTrialInput('x'.repeat(1501), undefined, false)).toBeNull();
+    expect(prepareScamTrialInput('https://t.co/example', undefined, false)).toBeNull();
+    expect([0.79, 0.8, 1, 1.1, NaN, '0.9'].map(isScamTrialCandidate)).toEqual([false, true, true, false, false, false]);
+  });
+
+  it('uses only the narrow Gemini question, and never mocks when no key exists', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      answers: { scam_trial: { type: 'noul', noul: 0.87 } },
+    })));
+    vi.stubGlobal('fetch', fetchMock);
+    const input = { body: 'テスト用本文', quote: 'テスト用引用', reply: true };
+    expect(await new FilterEngine().evaluateScamTrial(input)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await new FilterEngine({ geminiApiKey: 'test-key', engine: 'jev' }).evaluateScamTrial(input)).toBe(true);
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/decisions');
+    expect(JSON.parse(String(options?.body))).toEqual({
+      model: 'gemini-decision-2',
+      input: formatScamTrialInput(input),
+      questions: { scam_trial: { type: 'noul', instructions: SCAM_TRIAL_QUESTION } },
+    });
+  });
+});
+
+describe('real content entry point', () => {
+  it('defaults to ads without AI, runs an opt-in marking-only trial and drops late results', async () => {
+    vi.useFakeTimers();
+    history.replaceState(null, '', '/home');
+    document.body.innerHTML = '<div data-testid="placementTracking">' + sample(123, 'Native ad') +
+      '</div>' + sample(456, 'Prompt candidate') + sample(789, 'Another sample');
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(10, 10, 400, 80));
+    const listeners: Array<(m: unknown) => void> = [];
+    const pending: Array<(v: unknown) => void> = [];
+    const send = vi.fn((m: { type: string }) => m.type === 'GET_SETTINGS'
+      ? Promise.resolve({ settings: normalizeSettings(undefined), hasGeminiApiKey: true })
+      : new Promise((resolve) => { pending.push(resolve); }));
+    vi.stubGlobal('chrome', { runtime: {
+      id: 'test', sendMessage: send, onMessage: { addListener: (l: typeof listeners[number]) => listeners.push(l) },
+    } });
+    await import('../src/extension/content/index.js');
+    await vi.advanceTimersByTimeAsync(300);
+    const posts = document.querySelectorAll<HTMLElement>('[role="article"]');
+    expect(posts[0].classList.contains('jev-native-ad')).toBe(true);
+    expect(send.mock.calls.map(([m]) => m.type)).toEqual(['GET_SETTINGS']);
+
+    const change = (mode: string, hasGeminiApiKey: boolean) => listeners.forEach((l) => l({
+      type: 'SETTINGS_UPDATED', settings: normalizeSettings({ usageMode: mode }), hasGeminiApiKey,
+    }));
+    change('scam', false);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(send).toHaveBeenCalledTimes(1);
+    change('scam', true);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(send.mock.calls.at(-1)?.[0]).toEqual({ type: 'EVALUATE_SCAM_TRIAL', body: 'Prompt candidate', quote: undefined, reply: false });
+    pending.shift()!({ candidate: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posts[1].querySelector('.jev-scam-candidate')?.textContent).toBe('勧誘の候補');
+    expect(posts[1].matches('.jev-native-ad, .jev-post-hidden, .jev-post-folded')).toBe(false);
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(pending).toHaveLength(1);
+    change('ads', true);
+    pending.shift()!({ candidate: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.querySelector('.jev-scam-candidate, .jev-filter-banner')).toBeNull();
+    expect(posts[0].classList.contains('jev-native-ad')).toBe(true);
+    expect(send.mock.calls.map(([m]) => m.type)).toEqual(['GET_SETTINGS', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL']);
+  });
+});

@@ -284,3 +284,17 @@ article[data-testid="tweet"] div:has(.jev-inspect-badge:hover),
 }
 
 
+
+/* Only X's own placement marker can hide a post in the simple modes. */
+.jev-native-ad { display: none !important; }
+
+.jev-scam-candidate {
+  display: inline-block;
+  font: 600 11px/1.25 system-ui, sans-serif;
+  border: 1px solid #a67127;
+  border-radius: 5px;
+  color: inherit;
+  padding: 1px 4px;
+  margin-block: 2px;
+  pointer-events: none;
+}

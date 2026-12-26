@@ -171,7 +171,11 @@ const showDebugBadgesToggle = document.getElementById('show-debug-badges') as HT
 const showFoldBannerToggle = document.getElementById('show-fold-banner') as HTMLInputElement;
 
 function syncBasicToggles() {
-  if (usageModeSelect) usageModeSelect.value = settings.usageMode === 'observe' ? 'observe' : 'filter';
+  if (usageModeSelect) usageModeSelect.value = settings.usageMode ?? 'filter';
+  const legacy = !settings.usageMode || settings.usageMode === 'filter';
+  document.querySelectorAll<HTMLElement>('[data-legacy-only]').forEach((el) => { el.hidden = !legacy; });
+  const advancedSummary = document.getElementById('advanced-summary');
+  if (advancedSummary) advancedSummary.textContent = legacy ? '詳細設定' : 'Gemini APIキー設定';
   if (globalEnabledToggle) {
     globalEnabledToggle.checked = settings.globalEnabled !== false;
   }
@@ -229,7 +233,9 @@ async function loadSettings() {
   if (usageModeSelect) {
     usageModeSelect.disabled = false;
     usageModeSelect.addEventListener('change', async () => {
-      const usageMode = usageModeSelect.value === 'observe' ? 'observe' : 'filter';
+      const mode = usageModeSelect.value;
+      if (mode !== 'ads' && mode !== 'observe' && mode !== 'scam' && mode !== 'filter') return;
+      const usageMode = mode;
       usageModeSelect.disabled = true;
       try {
         const response = await sendExtensionMessage({ type: 'PATCH_SETTINGS', patch: { usageMode } });

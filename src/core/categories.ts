@@ -100,7 +100,7 @@ export function getDefaultUserSettings(): UserFilterSettings {
   }
   return {
     categories,
-    usageMode: 'observe',
+    usageMode: 'ads',
     globalEnabled: true,
     showDebugBadges: true,
     showFoldBanner: true,

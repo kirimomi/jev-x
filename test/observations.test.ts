@@ -4,8 +4,9 @@ import { normalizeSettings } from '../src/core/settings.js';
 import { getObservablePostId } from '../src/extension/content/dom/extract.js';
 
 describe('observation policy', () => {
-  it('starts new installations in observation, and preserves existing filter preferences', () => {
-    expect(normalizeSettings(undefined).usageMode).toBe('observe');
+  it('starts new installations in ads only, and preserves existing filter preferences', () => {
+    expect(normalizeSettings(undefined).usageMode).toBe('ads');
+    expect(normalizeSettings({ usageMode: 'scam' }).usageMode).toBe('scam');
     expect(normalizeSettings({ globalEnabled: false, settingsVersion: 3 }).usageMode).toBe('filter');
     expect(normalizeSettings({ usageMode: 'observe', showFoldBanner: false }).showFoldBanner).toBe(false);
     expect(normalizeSettings({ usageMode: 'observe' }).usageMode).toBe('observe');

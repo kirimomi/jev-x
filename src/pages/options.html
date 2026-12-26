@@ -125,6 +125,7 @@
       font-size: 14px;
     }
     .category-header label { color: inherit; font: inherit; margin: 0; cursor: pointer; }
+    [data-legacy-only][hidden] { display: none !important; }
     details > summary { cursor: pointer; font-weight: 600; }
     .advanced-settings[open] > summary { margin-bottom: 16px; }
     .advanced-settings > .card { margin-bottom: 12px; }
@@ -296,9 +297,12 @@
       <h2 class="card-title">使い方</h2>
       <label for="usage-mode">モード</label>
       <select id="usage-mode" disabled>
-        <option value="observe">観察する（自動で隠さない）</option>
+        <option value="ads">広告だけ非表示（標準）</option>
+        <option value="scam">怪しい勧誘だけ（試験・印のみ）</option>
+        <option value="observe">観察する（手動で記録）</option>
         <option value="filter">これまでのフィルタ</option>
       </select>
+      <p class="category-desc">試験モードでは、ホーム・検索・投稿詳細で、画面に見えている投稿の本文と引用文を Google Gemini に送ります。画像・投稿IDは送りません。Gemini APIキーがない場合は広告だけ非表示です。「Gemini APIキー設定」で保存できます。API利用料がかかることがあります。広告以外は試験モードで隠れません。</p>
       <p class="category-desc">観察モードではAI判定を行いません。Xで投稿者アイコンにカーソルを合わせ、− を押した投稿だけを記録します。本文や画像は保存せず、投稿IDのみをこのブラウザに残します。</p>
     </div>
 
@@ -309,9 +313,9 @@
     </details>
 
     <details class="card advanced-settings">
-      <summary>詳細設定</summary>
+      <summary id="advanced-summary">詳細設定</summary>
 
-    <div class="card">
+    <div class="card" data-legacy-only>
       <h2 class="card-title">⚙️ 基本・表示設定</h2>
       <div class="category-item" style="background: transparent; border: none; padding: 0;">
         <div class="category-info">
@@ -372,8 +376,8 @@
 
     <div class="card">
       <h2 class="card-title">🔑 API</h2>
-      <label>評価エンジン</label>
-      <div class="radio-group" id="evaluation-engine-group" style="grid-template-columns: repeat(2, 1fr); margin-top: 0;">
+      <label data-legacy-only>評価エンジン</label>
+      <div class="radio-group" id="evaluation-engine-group" data-legacy-only style="grid-template-columns: repeat(2, 1fr); margin-top: 0;">
         <label class="radio-option">
           <div class="radio-option-header">
             <input type="radio" name="evaluation-engine" value="jev" checked />
@@ -395,7 +399,7 @@
           </div>
         </label>
       </div>
-      <div class="form-group">
+      <div class="form-group" data-legacy-only>
         <label for="api-key">TypeSafe AI API Key</label>
         <div style="display: flex; gap: 8px;">
           <input type="password" id="api-key" placeholder="ts_********************************" autocomplete="off" style="flex: 1;" />
@@ -414,7 +418,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-legacy-only>
       <h2 class="card-title" style="margin-bottom: 6px;">🖼️ 画像認識（Vision）方式</h2>
       <div class="category-desc" style="margin-bottom: 12px;">
         ポストに添付された画像をどのように判定に利用するかを選択します。
@@ -453,7 +457,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-legacy-only>
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
         <h2 class="card-title" style="margin-bottom: 0;">🛡️ フィルタ</h2>
         <button id="reset-defaults-btn" class="btn" style="background: transparent; border: 1px solid var(--border); color: var(--text); padding: 6px 12px; font-size: 12px;">デフォルトに戻す</button>
