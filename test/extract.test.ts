@@ -11,7 +11,7 @@ const mockSendMessage = vi.fn().mockResolvedValue({ score: 0 });
   },
 };
 
-import { extractTweetData } from '../src/extension/content/index.js';
+import { extractTweetData } from '../src/extension/content/dom/extract.js';
 import {
   findTweetArticles,
   isTweetArticle,
@@ -391,25 +391,7 @@ describe('extractTweetData (new Web UI without data-testid)', () => {
 describe('current X timeline wrapper', () => {
   it('sends the outer post once and renders its badge without mistaking the quote for the owner', async () => {
     const { scanTweets, processBatch } = await import('../src/extension/content/scheduler.js');
-    document.body.innerHTML = `
-      <div id="post" role="article" tabindex="0">
-        <a aria-hidden="true" href="/outer_user/status/2000000000000000020"></a>
-        <article role="none">
-          <a href="/outer_user"><img src="https://pbs.twimg.com/profile_images/outer.jpg" alt=""></a>
-          <a href="/outer_user">Outer User</a>
-          <a href="/outer_user/status/2000000000000000020"><span>11m</span></a>
-          <div lang="en" dir="ltr">Main post body</div>
-          <article>
-            <a href="/quoted_user/status/2000000000000000021"><time>1h</time></a>
-            <div lang="en" dir="ltr">Quoted post body</div>
-          </article>
-        </article>
-      </div>
-      <div id="unrelated" role="article">
-        <a href="https://example.org/outer_user/status/10">Unrelated link</a>
-        <a href="/outer_user/status/10/photo/1">Not a post permalink</a>
-      </div>
-    `;
+    document.body.innerHTML = fs.readFileSync(path.resolve(__dirname, 'fixtures', 'tweet-current-timeline.html'), 'utf-8');
     const post = document.querySelector<HTMLElement>('#post')!;
     expect(findTweetArticles(document, { processed: false })).toEqual([post]);
     mockSendMessage.mockReset();
@@ -448,25 +430,7 @@ describe('current X status page', () => {
     const originalPath = location.pathname;
     history.replaceState(null, '', '/detail_user/status/2000000000000000030');
     try {
-      document.body.innerHTML = `
-        <main>
-          <article id="focused">
-            <a href="/detail_user">Detail User</a>
-            <div dir="ltr" lang="en">Focused post body</div>
-            <article>
-              <a href="/quote_user/status/2000000000000000031"><time>2h</time></a>
-              <div dir="ltr" lang="en">Quoted text</div>
-            </article>
-            <a href="/detail_user/status/2000000000000000030">Posted at 08:55</a>
-          </article>
-          <article>
-            <a href="/detail_user/status/2000000000000000030/photo/1">Media</a>
-          </article>
-          <article>
-            <a href="https://example.org/detail_user/status/2000000000000000030">External</a>
-          </article>
-        </main>
-      `;
+      document.body.innerHTML = fs.readFileSync(path.resolve(__dirname, 'fixtures', 'tweet-current-status.html'), 'utf-8');
       const focused = document.getElementById('focused')!;
       expect(findTweetArticles(document)).toEqual([focused]);
       expect(await extractTweetData(focused)).toMatchObject({
