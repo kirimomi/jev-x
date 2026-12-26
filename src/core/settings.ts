@@ -1,7 +1,7 @@
 import { UserFilterSettings, CategoryId, CategorySetting } from '../types/index.js';
 import { FILTER_CATEGORIES, getDefaultUserSettings } from './categories.js';
 
-export const CURRENT_SETTINGS_VERSION = 3;
+export const CURRENT_SETTINGS_VERSION = 4;
 
 /**
  * Normalizes stored settings, ensuring type safety, category validity,
@@ -64,6 +64,8 @@ export function normalizeSettings(stored: unknown): UserFilterSettings {
 
   return {
     categories: normalizedCategories,
+    // Preserve existing installations' mode unless they explicitly switch.
+    usageMode: raw.usageMode === 'observe' ? 'observe' : 'filter',
     globalEnabled: typeof raw.globalEnabled === 'boolean' ? raw.globalEnabled : defaults.globalEnabled,
     showDebugBadges: typeof raw.showDebugBadges === 'boolean' ? raw.showDebugBadges : defaults.showDebugBadges,
     showFoldBanner: typeof raw.showFoldBanner === 'boolean' ? raw.showFoldBanner : defaults.showFoldBanner,

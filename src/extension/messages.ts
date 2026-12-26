@@ -62,6 +62,16 @@ export interface SettingsUpdatedMessage {
   settings: UserFilterSettings;
 }
 
+export interface SetObservationRequest {
+  type: 'SET_OBSERVATION';
+  postId: string;
+  marked: boolean;
+}
+
+export interface SetObservationResponse {
+  postIds: string[];
+}
+
 export interface AnalyzeImageUrlRequest {
   type: 'ANALYZE_IMAGE_URL';
   url: string;
@@ -86,6 +96,7 @@ export type ExtensionRequest =
   | GetSettingsRequest
   | SaveSettingsRequest
   | PatchSettingsRequest
+  | SetObservationRequest
   | AnalyzeImageUrlRequest
   | TestApiRequest;
 
@@ -94,6 +105,7 @@ export type MessageMap = {
   GET_SETTINGS: { request: GetSettingsRequest; response: GetSettingsResponse };
   SAVE_SETTINGS: { request: SaveSettingsRequest; response: SaveSettingsResponse };
   PATCH_SETTINGS: { request: PatchSettingsRequest; response: PatchSettingsResponse };
+  SET_OBSERVATION: { request: SetObservationRequest; response: SetObservationResponse };
   ANALYZE_IMAGE_URL: { request: AnalyzeImageUrlRequest; response: AnalyzeImageUrlResponse };
   TEST_API: { request: TestApiRequest; response: TestApiResponse };
 };
@@ -101,12 +113,12 @@ export type MessageMap = {
 /**
  * Type-safe wrapper around chrome.runtime.sendMessage
  */
-export async function sendExtensionMessage<K extends keyof MessageMap>(
-  message: MessageMap[K]['request']
-): Promise<MessageMap[K]['response']> {
+export async function sendExtensionMessage<M extends ExtensionRequest>(
+  message: M
+): Promise<MessageMap[M['type']]['response']> {
   const res = await chrome.runtime.sendMessage(message);
   if (res && typeof res === 'object' && 'error' in res && typeof res.error === 'string') {
     throw new Error(res.error);
   }
-  return res as MessageMap[K]['response'];
+  return res as MessageMap[M['type']]['response'];
 }

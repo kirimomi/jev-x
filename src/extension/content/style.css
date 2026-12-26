@@ -1,5 +1,39 @@
 /* jev-x Content Filter UI Styles */
 
+/* Personal observation action: no layout footprint or badge while browsing. */
+.jev-observe-anchor { position: relative; }
+.jev-observe-button {
+  position: absolute;
+  inset-inline-end: -4px;
+  bottom: -4px;
+  z-index: 5;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #aab8c2;
+  border-radius: 50%;
+  background: #20262c;
+  color: #fff;
+  font: 600 16px/1 system-ui, sans-serif;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+}
+:is(article, [role="article"]):is(:hover, :focus-within) .jev-observe-button,
+.jev-observe-button:is(:focus-visible, [aria-pressed="true"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.jev-observe-button:focus-visible {
+  outline: 2px solid #1d9bf0;
+  outline-offset: 2px;
+}
+.jev-observe-button[aria-pressed="true"] { background: #0d6b51; }
+@media (hover: none) {
+  .jev-observe-button { opacity: 1; pointer-events: auto; }
+}
+
+
 .jev-filtered-wrapper {
   position: relative;
   transition: all 0.25s ease-in-out;

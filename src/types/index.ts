@@ -99,6 +99,8 @@ export interface CategorySetting {
  * Full user filter preferences
  */
 export interface UserFilterSettings {
+  /** Observation only records explicit clicks; it does not run the filter. */
+  usageMode?: 'observe' | 'filter';
   categories: Record<CategoryId, CategorySetting>;
   globalEnabled: boolean;
   /** Whether to display a compact decision badge on every post */

@@ -100,12 +100,13 @@ export function getDefaultUserSettings(): UserFilterSettings {
   }
   return {
     categories,
+    usageMode: 'observe',
     globalEnabled: true,
     showDebugBadges: true,
     showFoldBanner: true,
     enableImageVision: true,
     imageVisionMode: 'local',
-    settingsVersion: 3,
+    settingsVersion: 4,
     globalSensitivityMultiplier: 1.0,
     evaluationEngine: 'jev',
   };

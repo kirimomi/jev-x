@@ -124,6 +124,17 @@
       font-weight: 600;
       font-size: 14px;
     }
+    .category-header label { color: inherit; font: inherit; margin: 0; cursor: pointer; }
+    details > summary { cursor: pointer; font-weight: 600; }
+    .advanced-settings[open] > summary { margin-bottom: 16px; }
+    .advanced-settings > .card { margin-bottom: 12px; }
+    #usage-mode {
+      max-width: 100%; padding: 8px 12px; border-radius: 8px;
+      color: var(--text); background: var(--bg); border: 1px solid var(--border-light);
+    }
+    #observation-list ul { padding-inline-start: 24px; }
+    #observation-list li { margin-block: 8px; }
+    #observation-list a { color: var(--primary); margin-inline-end: 12px; }
     .category-desc {
       font-size: 12px;
       color: var(--text-muted);
@@ -280,6 +291,25 @@
     </header>
 
     <div id="status-msg">設定を保存しました。</div>
+
+    <div class="card">
+      <h2 class="card-title">使い方</h2>
+      <label for="usage-mode">モード</label>
+      <select id="usage-mode" disabled>
+        <option value="observe">観察する（自動で隠さない）</option>
+        <option value="filter">これまでのフィルタ</option>
+      </select>
+      <p class="category-desc">観察モードではAI判定を行いません。Xで投稿者アイコンにカーソルを合わせ、− を押した投稿だけを記録します。本文や画像は保存せず、投稿IDのみをこのブラウザに残します。</p>
+    </div>
+
+    <details class="card">
+      <summary>隠したいと記録した投稿</summary>
+      <div id="observation-list"></div>
+      <p id="observation-status" class="category-desc" aria-live="polite"></p>
+    </details>
+
+    <details class="card advanced-settings">
+      <summary>詳細設定</summary>
 
     <div class="card">
       <h2 class="card-title">⚙️ 基本・表示設定</h2>
@@ -471,6 +501,7 @@
       </div>
       <div id="diag-list" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.7; word-break: break-all;"></div>
     </div>
+    </details>
 
   </div>
 

@@ -10,6 +10,8 @@ import { applyFilterUI } from './ui/render.js';
 const pendingTweets = new Map<string, HTMLElement>();
 let batchTimer: number | null = null;
 let scanTimer: number | null = null;
+let filteringActive = true;
+let filterGeneration = 0;
 
 // Track decisions per article element for instant re-rendering upon settings change
 const renderedArticles = new Set<HTMLElement>();
@@ -18,6 +20,31 @@ let lastDisplayOptions = {
   showDebugBadges: true,
   showFoldBanner: true,
 };
+
+export function setFilteringActive(active: boolean): void {
+  if (filteringActive === active) return;
+  filteringActive = active;
+  filterGeneration++;
+  if (active) return;
+
+  pendingTweets.clear();
+  if (batchTimer !== null) window.clearTimeout(batchTimer);
+  if (scanTimer !== null) window.clearTimeout(scanTimer);
+  batchTimer = scanTimer = null;
+  for (const resolve of pendingResults.values()) resolve(null);
+  pendingResults.clear();
+
+  for (const article of renderedArticles) {
+    const decision = decisionMap.get(article);
+    if (decision) applyFilterUI(article, { ...decision, shouldFilter: false }, false, false);
+    decisionMap.delete(article);
+  }
+  renderedArticles.clear();
+  document.querySelectorAll(`[${ATTRS.PROCESSED}], [${ATTRS.RECHECKED}]`).forEach((article) => {
+    article.removeAttribute(ATTRS.PROCESSED);
+    article.removeAttribute(ATTRS.RECHECKED);
+  });
+}
 
 /**
  * Re-applies updated settings to currently rendered posts without network calls
@@ -128,7 +155,8 @@ function waitForPushedResult(requestId: string, timeoutMs: number): Promise<Eval
  * Process batch of collected tweets
  */
 export async function processBatch(): Promise<void> {
-  if (pendingTweets.size === 0) return;
+  if (!filteringActive || pendingTweets.size === 0) return;
+  const generation = filterGeneration;
 
   const currentBatch = Array.from(pendingTweets.entries());
   pendingTweets.clear();
@@ -138,7 +166,9 @@ export async function processBatch(): Promise<void> {
 
   for (const [, element] of currentBatch) {
     try {
+      if (generation !== filterGeneration) return;
       const data = await extractTweetData(element);
+      if (generation !== filterGeneration) return;
       if (data.vision?.hasImages || data.primaryImageUrl) {
         element.setAttribute(ATTRS.RECHECKED, 'true');
       }
@@ -175,6 +205,7 @@ export async function processBatch(): Promise<void> {
     let payload: EvaluationPayload | null = null;
     try {
       const res: EvaluateTweetsResponse = await chrome.runtime.sendMessage(req);
+      if (generation !== filterGeneration) return;
       if (res && res.decisions) {
         payload = {
           decisions: res.decisions,
@@ -203,6 +234,7 @@ export async function processBatch(): Promise<void> {
       pendingResults.delete(requestId);
     }
 
+    if (generation !== filterGeneration) return;
     if (!payload) {
       markDiag('content.error', `no result via response or push (requestId=${requestId})`);
       return;
@@ -264,6 +296,7 @@ export function recheckTweetImages(article: HTMLElement): void {
 let scanMarkCount = 0;
 
 export function scanTweets(): void {
+  if (!filteringActive) return;
   // First, check already-processed tweets for late-loaded images
   findTweetArticles(document, { processed: true }).forEach((article) => {
     recheckTweetImages(article);

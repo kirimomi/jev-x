@@ -105,6 +105,21 @@ export function findTweetArticles(
   return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(isTweetArticle);
 }
 
+/** Resolve only a known permalink. Never label a quote or a generated ID. */
+export function getObservablePostId(article: HTMLElement): string | undefined {
+  const ownStatus = getOwnStatus(article);
+  if (ownStatus) return ownStatus[2];
+  for (const time of article.querySelectorAll(SELECTORS.TIME)) {
+    const link = time.closest(SELECTORS.STATUS_LINK);
+    if (link?.closest('article') !== article) continue;
+    const quoteLink = link.parentElement?.closest('[role="link"]');
+    if (quoteLink && article.contains(quoteLink)) continue;
+    const match = matchStatusLink(link);
+    if (match) return match[2];
+  }
+  return undefined;
+}
+
 /**
  * Extracts status ID from tweet article or generates a unique fallback ID
  */

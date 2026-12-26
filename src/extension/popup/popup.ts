@@ -14,6 +14,13 @@ async function initPopup() {
     const res: GetSettingsResponse = await chrome.runtime.sendMessage(req);
 
     if (res) {
+      const observing = res.settings.usageMode === 'observe';
+      if (observing) {
+        for (const row of document.querySelectorAll<HTMLElement>('.toggle-row')) row.hidden = true;
+        apiStatusBadge.textContent = '観察中';
+        apiStatusBadge.className = 'status-badge';
+        return;
+      }
       globalToggle.checked = res.settings.globalEnabled;
       const badgeToggle = document.getElementById('badge-toggle') as HTMLInputElement;
       if (badgeToggle) {

@@ -1,3 +1,4 @@
+import { OBSERVATION_KEY, normalizeObservedPosts, updateObservedPosts } from '../../core/observations.js';
 import { FilterEngine } from '../../core/filterEngine.js';
 import { getDefaultUserSettings } from '../../core/categories.js';
 import { UserFilterSettings, TweetData, EvaluationEngine } from '../../types/index.js';
@@ -12,6 +13,11 @@ let currentSettings: UserFilterSettings = getDefaultUserSettings();
 let currentApiKey: string | undefined = undefined;
 let currentGeminiApiKey: string | undefined = undefined;
 let initPromise: Promise<void> | null = null;
+let observationQueue: Promise<unknown> = Promise.resolve();
+
+function filteringEnabled(): boolean {
+  return currentSettings.usageMode !== 'observe' && currentSettings.globalEnabled;
+}
 
 function activeEngine(): EvaluationEngine {
   return currentSettings.evaluationEngine ?? 'jev';
@@ -105,7 +111,34 @@ chrome.runtime.onMessage.addListener((message: ExtensionRequest, sender, sendRes
       await ensureEngine();
 
       switch (message.type) {
+        case 'SET_OBSERVATION': {
+          const senderUrl = new URL(sender.url ?? 'about:blank');
+          const fromTimeline = senderUrl.protocol === 'https:' &&
+            ['x.com', 'twitter.com'].includes(senderUrl.hostname);
+          const fromOptions = senderUrl.protocol === 'chrome-extension:' &&
+            senderUrl.host === chrome.runtime.id;
+          if ((!fromTimeline && !fromOptions) ||
+              (message.marked && (!fromTimeline || currentSettings.usageMode !== 'observe'))) {
+            sendResponse({ error: 'Observation unavailable' });
+            return;
+          }
+          const saving = observationQueue.then(async () => {
+            const data = await chrome.storage.local.get(OBSERVATION_KEY);
+            const before = normalizeObservedPosts(data[OBSERVATION_KEY]);
+            const postIds = updateObservedPosts(before, message.postId, message.marked);
+            if (postIds !== before) await chrome.storage.local.set({ [OBSERVATION_KEY]: postIds });
+            return { postIds };
+          });
+          observationQueue = saving.catch(() => undefined);
+          sendResponse(await saving);
+          break;
+        }
+
         case 'EVALUATE_TWEETS': {
+          if (currentSettings.usageMode === 'observe' || !currentSettings.globalEnabled) {
+            sendResponse({ decisions: [] });
+            return;
+          }
           markDiag('background.receive', `tweets=${message.tweets.length}`);
           const visionMode = currentSettings.imageVisionMode ?? (currentSettings.enableImageVision === false ? 'off' : 'local');
           let tweetsToEvaluate: TweetData[] = message.tweets;
@@ -140,6 +173,10 @@ chrome.runtime.onMessage.addListener((message: ExtensionRequest, sender, sendRes
             );
           }
 
+          if (!filteringEnabled()) {
+            sendResponse({ decisions: [] });
+            return;
+          }
           const decisions = await filterEngine!.evaluateBatch(tweetsToEvaluate, currentSettings);
           const meta = filterEngine!.lastRunMeta;
           let evalDetail = `engine=${activeEngine()} decisions=${decisions.length}`;
@@ -273,6 +310,10 @@ chrome.runtime.onMessage.addListener((message: ExtensionRequest, sender, sendRes
           // Restrict image fetching only to legitimate Twitter/X media CDNs
           if (!message.url || !message.url.startsWith('https://pbs.twimg.com/')) {
             sendResponse({ error: 'Unauthorized: ANALYZE_IMAGE_URL only allows https://pbs.twimg.com/' });
+            return;
+          }
+          if (!filteringEnabled()) {
+            sendResponse({ score: 0 });
             return;
           }
 

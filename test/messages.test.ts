@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { OBSERVATION_KEY } from '../src/core/observations.js';
 import { getDefaultUserSettings } from '../src/core/categories.js';
 import { ExtensionRequest } from '../src/extension/messages.js';
 
@@ -27,9 +28,9 @@ describe('Background message security validation', () => {
       },
       storage: {
         local: {
-          get: vi.fn(async (keys: string[]) => {
+          get: vi.fn(async (keys: string | string[]) => {
             const result: Record<string, any> = {};
-            for (const k of keys) {
+            for (const k of typeof keys === 'string' ? [keys] : keys) {
               if (storageData[k] !== undefined) result[k] = storageData[k];
             }
             return result;
@@ -47,6 +48,33 @@ describe('Background message security validation', () => {
 
     // Import background to register listener
     await import('../src/extension/background/index.js');
+  });
+
+  it('stops both evaluation requests and image analysis in observation mode', async () => {
+    const sender = { id: 'valid-extension-id', url: 'https://x.com/home' };
+    const evaluate = new Promise((resolve) => messageHandler({
+      type: 'EVALUATE_TWEETS', tweets: [{ id: '12345', text: 'synthetic fixture', authorUsername: 'sample' }],
+    }, sender, resolve));
+    const image = new Promise((resolve) => messageHandler({
+      type: 'ANALYZE_IMAGE_URL', url: 'https://pbs.twimg.com/media/test.jpg',
+    }, sender, resolve));
+    expect(await evaluate).toEqual({ decisions: [] });
+    expect(await image).toEqual({ score: 0 });
+  });
+
+  it('stores only explicitly marked IDs, not extra fields; other origins cannot record', async () => {
+    const sender = { id: 'valid-extension-id', url: 'https://x.com/home' };
+    const message = { type: 'SET_OBSERVATION', postId: '12345', marked: true, text: 'not retained' } as const;
+    expect(await new Promise((resolve) => messageHandler(message, sender, resolve)))
+      .toEqual({ postIds: ['12345'] });
+    expect(storageData[OBSERVATION_KEY]).toEqual(['12345']);
+    const other = { ...sender, url: 'https://example.org/' };
+    expect(await new Promise((resolve) => messageHandler(message, other, resolve)))
+      .toEqual({ error: 'Observation unavailable' });
+    const options = { ...sender, url: 'chrome-extension://valid-extension-id/options.html' };
+    expect(await new Promise((resolve) => messageHandler({ ...message, marked: false }, options, resolve)))
+      .toEqual({ postIds: [] });
+    expect(storageData[OBSERVATION_KEY]).toEqual([]);
   });
 
   it('rejects messages from invalid sender id', async () => {

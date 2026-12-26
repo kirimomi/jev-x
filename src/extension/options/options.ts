@@ -1,3 +1,5 @@
+import { normalizeObservedPosts, OBSERVATION_KEY } from '../../core/observations.js';
+import { sendExtensionMessage } from '../messages.js';
 import { FILTER_CATEGORIES, getDefaultUserSettings } from '../../core/categories.js';
 import { CategoryId, EvaluationEngine, ImageVisionMode, UserFilterSettings } from '../../types/index.js';
 import { GetSettingsRequest, GetSettingsResponse, PatchSettingsRequest, PatchSettingsResponse, SaveSettingsRequest, TestApiRequest, TestApiResponse } from '../messages.js';
@@ -115,11 +117,61 @@ function renderCategories() {
   }
 }
 
+const usageModeSelect = document.getElementById('usage-mode') as HTMLSelectElement | null;
+const observationList = document.getElementById('observation-list');
+const observationStatus = document.getElementById('observation-status');
+
+function renderObservations(value: unknown): void {
+  if (!observationList) return;
+  const ids = normalizeObservedPosts(value);
+  if (!ids.length) {
+    observationList.textContent = 'まだ記録はありません。';
+    return;
+  }
+  const list = document.createElement('ul');
+  ids.forEach((id, index) => {
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.textContent = `投稿 ${index + 1} をXで見る`;
+    link.href = `https://x.com/i/web/status/${id}`;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.textContent = '取り消す';
+    undo.setAttribute('aria-label', `投稿 ${index + 1} の記録を取り消す`);
+    undo.addEventListener('click', async () => {
+      undo.disabled = true;
+      try {
+        const result = await sendExtensionMessage({ type: 'SET_OBSERVATION', postId: id, marked: false });
+        renderObservations(result.postIds);
+        if (observationStatus) observationStatus.textContent = '記録を取り消しました。';
+      } catch {
+        if (observationStatus) observationStatus.textContent = '取り消せませんでした。';
+      } finally {
+        undo.disabled = false;
+      }
+    });
+    item.append(link, undo);
+    list.appendChild(item);
+  });
+  observationList.replaceChildren(list);
+}
+
+if (observationList && chrome.storage?.local) {
+  void chrome.storage.local.get(OBSERVATION_KEY).then((data) => {
+    renderObservations(data[OBSERVATION_KEY]);
+  }).catch(() => {
+    if (observationStatus) observationStatus.textContent = '記録を読み込めませんでした。';
+  });
+}
+
 const globalEnabledToggle = document.getElementById('global-enabled') as HTMLInputElement;
 const showDebugBadgesToggle = document.getElementById('show-debug-badges') as HTMLInputElement;
 const showFoldBannerToggle = document.getElementById('show-fold-banner') as HTMLInputElement;
 
 function syncBasicToggles() {
+  if (usageModeSelect) usageModeSelect.value = settings.usageMode === 'observe' ? 'observe' : 'filter';
   if (globalEnabledToggle) {
     globalEnabledToggle.checked = settings.globalEnabled !== false;
   }
@@ -174,6 +226,24 @@ async function loadSettings() {
 
   syncBasicToggles();
 
+  if (usageModeSelect) {
+    usageModeSelect.disabled = false;
+    usageModeSelect.addEventListener('change', async () => {
+      const usageMode = usageModeSelect.value === 'observe' ? 'observe' : 'filter';
+      usageModeSelect.disabled = true;
+      try {
+        const response = await sendExtensionMessage({ type: 'PATCH_SETTINGS', patch: { usageMode } });
+        if (!response?.settings) throw new Error('Missing settings response');
+        settings = response.settings;
+        showStatus('保存しました');
+      } catch {
+        showStatus('モードを保存できませんでした。');
+      } finally {
+        syncBasicToggles();
+        usageModeSelect.disabled = false;
+      }
+    });
+  }
   bindBasicToggle(globalEnabledToggle, 'globalEnabled');
   bindBasicToggle(showDebugBadgesToggle, 'showDebugBadges');
   bindBasicToggle(showFoldBannerToggle, 'showFoldBanner');
@@ -227,6 +297,9 @@ async function loadSettings() {
 // Keep options page toggles in sync when changed from popup
 if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
   chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === 'local' && changes[OBSERVATION_KEY]) {
+      renderObservations(changes[OBSERVATION_KEY].newValue);
+    }
     if (areaName === 'local' && changes.userSettings?.newValue) {
       settings = changes.userSettings.newValue as UserFilterSettings;
       syncBasicToggles();
@@ -313,6 +386,7 @@ if (resetDefaultsBtn) {
   resetDefaultsBtn.addEventListener('click', () => {
     if (confirm('フィルタ設定をデフォルトに戻します。よろしいですか？')) {
       const defaultSettings = getDefaultUserSettings();
+      defaultSettings.usageMode = settings.usageMode;
       settings.categories = defaultSettings.categories;
       settings.globalSensitivityMultiplier = defaultSettings.globalSensitivityMultiplier;
       settings.imageVisionMode = defaultSettings.imageVisionMode;
