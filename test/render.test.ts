@@ -137,3 +137,59 @@ describe('applyFilterUI badge display', () => {
     expect(avatar.querySelector('.jev-inspect-tooltip')?.textContent).toContain('0%');
   });
 });
+
+describe('fold banner toggle on the current X timeline', () => {
+  it('keeps the badge on the same avatar through settings changes', () => {
+    document.body.innerHTML = `
+      <div role="article" style="display:flex">
+        <div id="avatar"><a href="/alice"><img src="https://pbs.twimg.com/profile_images/avatar.jpg"></a></div>
+        <article role="none">Post</article>
+      </div>
+    `;
+    const post = document.querySelector<HTMLElement>('[role="article"]')!;
+    const avatar = document.getElementById('avatar')!;
+    const decision: FilterDecision = {
+      tweetId: '1234', shouldFilter: false, matchedCategories: [],
+      latencyMs: 10, evaluatedAt: Date.now(), allScores: { ai_slop: 0.12 },
+    };
+    applyFilterUI(post, decision, true, true);
+    const badge = avatar.querySelector(':scope > .jev-inspect-badge');
+    expect(badge).not.toBeNull();
+    applyFilterUI(post, decision, true, false);
+    expect(badge?.parentElement).toBe(avatar);
+    applyFilterUI(post, decision, true, true);
+    expect(badge?.parentElement).toBe(avatar);
+    expect(post.querySelectorAll('.jev-inspect-badge')).toHaveLength(1);
+    expect(post.style.display).toBe('flex');
+  });
+
+  it.each(['div', 'article'])('hides and restores a filtered %s without overwriting its native display', (tag) => {
+    document.body.innerHTML = `
+      <div id="row">
+        <${tag} role="article" style="display:flex"><div>Matched content</div></${tag}>
+      </div>
+    `;
+    const post = document.querySelector<HTMLElement>('[role="article"]')!;
+    const decision: FilterDecision = {
+      tweetId: '1235', shouldFilter: true, matchedCategories: [],
+      latencyMs: 10, evaluatedAt: Date.now(), primaryReason: 'ai_slop', primaryProbability: 0.95,
+    };
+    applyFilterUI(post, decision, false, true);
+    expect(document.querySelectorAll('.jev-filter-banner')).toHaveLength(1);
+    applyFilterUI(post, decision, false, false);
+    expect(document.querySelector('.jev-filter-banner')).toBeNull();
+    expect(post.classList.contains('jev-post-hidden')).toBe(true);
+    expect(post.classList.contains('jev-post-folded')).toBe(false);
+    expect(post.style.display).toBe('flex');
+    applyFilterUI(post, decision, false, true);
+    expect(post.classList.contains('jev-post-hidden')).toBe(false);
+    expect(document.querySelectorAll('.jev-filter-banner')).toHaveLength(1);
+    document.querySelector<HTMLButtonElement>('.jev-toggle-btn')!.click();
+    expect(post.classList.contains('jev-post-folded')).toBe(false);
+    expect(post.style.display).toBe('flex');
+    applyFilterUI(post, decision, false, false);
+    applyFilterUI(post, { ...decision, shouldFilter: false }, false, false);
+    expect(post.classList.contains('jev-post-hidden')).toBe(false);
+    expect(post.style.display).toBe('flex');
+  });
+});

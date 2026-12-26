@@ -98,14 +98,30 @@
 }
 
 /* Post folding state */
+.jev-post-hidden,
 .jev-post-folded,
 article[data-jev-folded="true"] {
   display: none !important;
 }
 
-.jev-post-unfolded,
-article[data-jev-folded="false"] {
+/* X's virtualized timeline still needs a measurable row when no banner
+   is present. Keep just one invisible pixel; X owns the row positioning. */
+div[role="article"].jev-post-hidden {
   display: block !important;
+  box-sizing: border-box !important;
+  block-size: 1px !important;
+  min-block-size: 1px !important;
+  max-block-size: 1px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  visibility: hidden !important;
+  content-visibility: hidden;
+  pointer-events: none;
+}
+
+.jev-post-unfolded {
   opacity: 0.95;
 }
 

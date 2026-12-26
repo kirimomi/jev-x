@@ -24,14 +24,13 @@ export function applyFilterUI(
     `${SELECTORS.FILTER_BANNER}[${ATTRS.TARGET}="${decision.tweetId}"]`
   ) as HTMLElement | null;
 
+  article.classList.toggle('jev-post-hidden', decision.shouldFilter && !showFoldBanner);
+
   // 1. Tweet should NOT be filtered
   if (!decision.shouldFilter) {
     // Clean up any folded state and banner
     article.classList.remove('jev-post-folded', 'jev-post-unfolded');
     article.removeAttribute('data-jev-folded');
-    if (article.style.display === 'none') {
-      article.style.display = '';
-    }
     if (existingBanner) {
       existingBanner.remove();
     }
@@ -39,18 +38,13 @@ export function applyFilterUI(
     // 2. Tweet SHOULD be filtered
     if (!showFoldBanner) {
       // Complete hide mode: hide post completely and remove banner
-      article.style.display = 'none';
       article.classList.remove('jev-post-folded', 'jev-post-unfolded');
-    article.removeAttribute('data-jev-folded');
+      article.removeAttribute('data-jev-folded');
       if (existingBanner) {
         existingBanner.remove();
       }
     } else {
       // Fold mode (with accordion banner)
-      if (article.style.display === 'none') {
-        article.style.display = '';
-      }
-
       const categoryDef = decision.primaryReason ? CATEGORY_MAP.get(decision.primaryReason) : null;
       const icon = categoryDef?.badgeIcon || '🛡️';
       const name = categoryDef?.name || decision.primaryReason || 'フィルタ対象';

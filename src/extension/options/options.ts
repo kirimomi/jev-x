@@ -1,6 +1,6 @@
 import { FILTER_CATEGORIES, getDefaultUserSettings } from '../../core/categories.js';
 import { CategoryId, EvaluationEngine, ImageVisionMode, UserFilterSettings } from '../../types/index.js';
-import { GetSettingsRequest, GetSettingsResponse, SaveSettingsRequest, TestApiRequest, TestApiResponse } from '../messages.js';
+import { GetSettingsRequest, GetSettingsResponse, PatchSettingsRequest, PatchSettingsResponse, SaveSettingsRequest, TestApiRequest, TestApiResponse } from '../messages.js';
 import { readDiag, clearDiag } from '../diag.js';
 
 let settings: UserFilterSettings = getDefaultUserSettings();
@@ -131,6 +131,27 @@ function syncBasicToggles() {
   }
 }
 
+function bindBasicToggle(
+  input: HTMLInputElement | null,
+  key: 'globalEnabled' | 'showDebugBadges' | 'showFoldBanner'
+): void {
+  input?.addEventListener('change', async () => {
+    const req: PatchSettingsRequest = { type: 'PATCH_SETTINGS', patch: { [key]: input.checked } };
+    input.disabled = true;
+    try {
+      const response = await chrome.runtime.sendMessage(req) as PatchSettingsResponse | undefined;
+      if (!response?.settings) throw new Error('Missing settings response');
+      settings = response.settings;
+      showStatus('保存しました');
+    } catch {
+      showStatus('設定を保存できませんでした。');
+    } finally {
+      syncBasicToggles();
+      input.disabled = false;
+    }
+  });
+}
+
 async function loadSettings() {
   try {
     const req: GetSettingsRequest = { type: 'GET_SETTINGS' };
@@ -153,26 +174,9 @@ async function loadSettings() {
 
   syncBasicToggles();
 
-  if (globalEnabledToggle) {
-    globalEnabledToggle.addEventListener('change', () => {
-      settings.globalEnabled = globalEnabledToggle.checked;
-      saveSettings(undefined, true);
-    });
-  }
-
-  if (showDebugBadgesToggle) {
-    showDebugBadgesToggle.addEventListener('change', () => {
-      settings.showDebugBadges = showDebugBadgesToggle.checked;
-      saveSettings(undefined, true);
-    });
-  }
-
-  if (showFoldBannerToggle) {
-    showFoldBannerToggle.addEventListener('change', () => {
-      settings.showFoldBanner = showFoldBannerToggle.checked;
-      saveSettings(undefined, true);
-    });
-  }
+  bindBasicToggle(globalEnabledToggle, 'globalEnabled');
+  bindBasicToggle(showDebugBadgesToggle, 'showDebugBadges');
+  bindBasicToggle(showFoldBannerToggle, 'showFoldBanner');
 
   syncEngineRadios();
   const engineRadios = document.querySelectorAll<HTMLInputElement>('input[name="evaluation-engine"]');

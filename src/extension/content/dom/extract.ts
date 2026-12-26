@@ -127,6 +127,16 @@ export function getTweetId(article: HTMLElement): string {
  * Primary: legacy div[data-testid="Tweet-User-Avatar"].
  * Fallback: dedicated avatar wrapper or profile link enclosing a profile_images img.
  */
+function hasTextOutsideBadge(element: HTMLElement): boolean {
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.textContent?.trim() && !node.parentElement?.closest(SELECTORS.INSPECT_BADGE)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function findUserAvatar(article: HTMLElement): HTMLElement | null {
   const legacyAvatar = article.querySelector<HTMLElement>(SELECTORS.USER_AVATAR);
   if (legacyAvatar) {
@@ -141,7 +151,7 @@ export function findUserAvatar(article: HTMLElement): HTMLElement | null {
   const profileLink = avatarImg.closest<HTMLElement>(SELECTORS.PROFILE_LINK);
   if (profileLink) {
     const parent = profileLink.parentElement;
-    if (parent && parent !== article && !parent.textContent?.trim()) {
+    if (parent && parent !== article && !hasTextOutsideBadge(parent)) {
       return parent;
     }
     return profileLink;
