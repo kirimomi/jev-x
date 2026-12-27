@@ -34,3 +34,7 @@ The Software list under `/home` can render a translated post in
 directional labels and link cards. List changes may make already-present
 posts visible without changing their markup, so the trial also listens for
 viewport entry instead of relying on DOM changes and scroll alone.
+
+Both filter modes share the author/quote classifier in `dom/extract.ts`.
+The conventional filter can fall back to older layouts; the trial requires
+a single structured author body and does not evaluate quote-only posts.

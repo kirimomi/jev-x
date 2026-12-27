@@ -276,6 +276,62 @@ function isReplyPrefixText(text: string): boolean {
   return LOCALE_TEXTS.REPLY_PREFIXES.some((prefix) => text.startsWith(prefix));
 }
 
+// The current auto-translation renderer can omit lang. Its body still
+// uses the text-body container and a direct, identified text span.
+const TEXT_SELECTOR = `${SELECTORS.TWEET_TEXT}, div[lang][dir], div.text-body[dir="auto"]:has(> span[id])`;
+const NON_POST_BODY = 'a, button, [role="button"], [data-testid*="card"], [data-testid="User-Name"], [data-testid="socialContext"]';
+
+export function getPostArticle(post: HTMLElement): HTMLElement | null {
+  return post.matches('article') ? post : post.querySelector<HTMLElement>('article[role="none"]');
+}
+
+function getTextOwner(el: HTMLElement, root: HTMLElement): 'body' | 'quote' | 'other' {
+  let nestedArticle = false;
+  for (let parent = el.parentElement; parent && parent !== root; parent = parent.parentElement) {
+    if (parent.matches('[role="link"], [data-testid="quoteTweet"]')) return 'quote';
+    // X wraps the original post of a repost in an extra presentational
+    // article. It is not a separate author or quote boundary.
+    if (parent.matches('article:not([role="none"])')) {
+      // Older quote cards are identified by the nested article's own permalink.
+      if (getObservablePostId(parent)) return 'quote';
+      nestedArticle = true;
+    }
+  }
+  return nestedArticle ? 'other' : 'body';
+}
+
+function separatePostText(root: HTMLElement | null, candidates: HTMLElement[]) {
+  const body: HTMLElement[] = [];
+  const quotes: HTMLElement[] = [];
+  if (root) {
+    for (const el of candidates) {
+      const owner = getTextOwner(el, root);
+      if (owner === 'body') body.push(el);
+      if (owner === 'quote') quotes.push(el);
+    }
+  }
+  return { body, quotes };
+}
+
+/** Recognize X's strong text markers; consumers decide what to do with ambiguity. */
+export function findPostText(post: HTMLElement) {
+  const root = getPostArticle(post);
+  const candidates = root ? [...root.querySelectorAll<HTMLElement>(TEXT_SELECTOR)].filter(
+    (el) => !el.closest(NON_POST_BODY) && !el.querySelector(TEXT_SELECTOR),
+  ) : [];
+  return { root, ...separatePostText(root, candidates) };
+}
+
+export function readQuoteText(quotes: HTMLElement[]): string | undefined {
+  return quotes.map((el) => el.textContent?.trim()).filter(Boolean).join(' ') || undefined;
+}
+
+export function hasExplicitReplyContext(root: HTMLElement): boolean {
+  return [...root.querySelectorAll('[data-testid="replyingTo"], div[dir="auto"]')].some(
+    (el) => !el.closest(TEXT_SELECTOR) && /^(返信先|Replying to)[:： ]/.test(el.textContent?.trim() ?? ''),
+  );
+}
+
 function findFallbackTextElements(
   article: HTMLElement,
   authorUsername: string,
@@ -291,13 +347,9 @@ function findFallbackTextElements(
     if (!trimmed) return false;
 
     if (
-      el.closest('a') ||
-      el.closest('button') ||
-      el.closest('[role="button"]') ||
+      el.closest(NON_POST_BODY) ||
       el.closest('[role="group"]') ||
-      el.closest(SELECTORS.USER_NAME) ||
-      el.closest(SELECTORS.USER_AVATAR) ||
-      el.closest(SELECTORS.CARD_WRAPPER)
+      el.closest(SELECTORS.USER_AVATAR)
     ) {
       return false;
     }
@@ -497,28 +549,15 @@ export async function extractTweetData(article: HTMLElement): Promise<TweetData>
   // 2. Author username extraction (primary: User-Name, fallback: profile link structure)
   const { authorUsername, authorName } = extractAuthor(article);
 
-  // 3. Text extraction (primary: data-testid="tweetText", fallback: structural div[dir="auto"], then innerText)
-  const legacyTextEls = Array.from(article.querySelectorAll(SELECTORS.TWEET_TEXT));
-  const textEls: Element[] =
-    legacyTextEls.length > 0
-      ? legacyTextEls
-      : findFallbackTextElements(article, authorUsername, authorName);
-
-  let text = textEls[0]?.textContent?.trim() || '';
-  let quoteText: string | undefined = undefined;
-
-  if (textEls.length > 1) {
-    quoteText =
-      textEls
-        .slice(1)
-        .map((el) => el.textContent?.trim())
-        .filter(Boolean)
-        .join(' ') || undefined;
-  }
-
-  if (!text) {
-    text = (article as HTMLElement).innerText?.slice(0, 300) || '';
-  }
+  // 3. Share structural body/quote detection with the trial. Preserve the
+  // conventional filter's older-layout fallback, but never promote a quote.
+  const { root, body, quotes } = findPostText(article);
+  const fallback = body.length ? undefined
+    : separatePostText(root ?? article, findFallbackTextElements(root ?? article, authorUsername, authorName));
+  const textEls = fallback?.body ?? body;
+  const quotesFound = quotes.length ? quotes : fallback?.quotes ?? [];
+  const quoteText = readQuoteText(quotesFound);
+  const text = textEls[0]?.textContent?.trim() || (quotesFound.length ? '' : article.innerText?.slice(0, 300)) || '';
 
   // 4. OGP / Link card extraction
   const ogp = extractOgpCard(article, textEls);

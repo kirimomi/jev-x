@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FilterEngine, buildTweetState } from '../src/core/filterEngine.js';
 import { normalizeSettings } from '../src/core/settings.js';
 import { formatScamTrialInput, prepareScamTrialInput, SCAM_TRIAL_QUESTION, isScamTrialCandidate } from '../src/core/scamTrial.js';
+import { extractTweetData } from '../src/extension/content/dom/extract.js';
 import { extractTrialText, shouldHideNativeAd } from '../src/extension/content/simpleMode.js';
 
 const read = (name: string) => readFileSync(new URL('./fixtures/' + name, import.meta.url), 'utf8');
@@ -29,7 +30,7 @@ describe('simple filter policy', () => {
   it('separates current author text and quoted text; skips ambiguous and locked posts', () => {
     document.body.innerHTML = read('tweet-current-timeline.html');
     const post = article('#post');
-    expect(extractTrialText(post)?.input).toEqual({
+    expect(extractTrialText(post)).toEqual({
       body: 'Main post body', quote: 'Quoted post body', reply: false,
     });
     post.querySelector('div[lang]')!.remove();
@@ -42,7 +43,7 @@ describe('simple filter policy', () => {
   it('reads the original body within a repost without confusing it with a nested quote', () => {
     document.body.innerHTML = read('tweet-current-repost.html');
     const post = article();
-    expect(extractTrialText(post)?.input).toEqual({
+    expect(extractTrialText(post)).toEqual({
       body: 'Original body of a repost.', quote: 'Quoted context.', reply: false,
     });
     post.querySelector('[data-fixture-body]')!.remove();
@@ -56,11 +57,33 @@ describe('simple filter policy', () => {
   it('detects the current X translated body without treating other no-lang text as a post', () => {
     document.body.innerHTML = read('tweet-current-translated.html');
     const post = article();
-    expect(extractTrialText(post)?.input).toEqual({
+    expect(extractTrialText(post)).toEqual({
       body: 'Translated sample text with a link.', quote: undefined, reply: false,
     });
     post.querySelector('.text-body:not([data-testid])')!.remove();
     expect(extractTrialText(post)).toBeNull();
+  });
+
+  it.each([
+    ['tweet-current-timeline.html', 'Main post body', 'Quoted post body'],
+    ['tweet-current-repost.html', 'Original body of a repost.', 'Quoted context.'],
+    ['tweet-current-translated.html', 'Translated sample text with a link.', undefined],
+  ])('agrees on author and quote text in both modes: %s', async (fixture, body, quote) => {
+    document.body.innerHTML = read(fixture);
+    const post = article();
+    const conventional = await extractTweetData(post);
+    const trialInput = extractTrialText(post);
+    expect(conventional.text).toBe(body);
+    expect(conventional.quoteText).toBe(quote);
+    expect(trialInput?.body).toBe(body);
+    expect(trialInput?.quote).toBe(quote);
+  });
+
+  it('keeps quote-only content separate and does not ask the trial for a verdict', async () => {
+    document.body.innerHTML = read('tweet-current-repost.html');
+    article().querySelector('[data-fixture-body]')!.remove();
+    expect(await extractTweetData(article())).toMatchObject({ text: '', quoteText: 'Quoted context.' });
+    expect(extractTrialText(article())).toBeNull();
   });
 
   it('matches the tested question and formats separated, bounded text', () => {

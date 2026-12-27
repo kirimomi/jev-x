@@ -1,52 +1,18 @@
 import { isScamTrialRoute, prepareScamTrialInput, type ScamTrialInput } from '../../core/scamTrial.js';
 import { sendExtensionMessage } from '../messages.js';
-import { findTweetArticles, findUserAvatar, getObservablePostId } from './dom/extract.js';
+import { findPostText, findTweetArticles, findUserAvatar, getObservablePostId, getPostArticle, hasExplicitReplyContext, readQuoteText } from './dom/extract.js';
 
 const AD = '[data-testid="placementTracking"]';
 const AD_CLASS = 'jev-native-ad';
 const CANDIDATE_CLASS = 'jev-scam-candidate';
 const BADGE_ANCHOR = 'jev-scam-anchor';
-// The current auto-translation renderer can omit lang. Its body still
-// uses the text-body container and a direct, identified text span.
-const TEXT_SELECTOR = 'div[data-testid="tweetText"], div[lang][dir], div.text-body[dir="auto"]:has(> span[id])';
-const NON_POST_BODY = 'a, button, [role="button"], [data-testid*="card"], [data-testid="User-Name"], [data-testid="socialContext"]';
 const PROTECTED = '[data-testid="icon-lock"], [data-testid="protectedIcon"], [aria-label="Protected account"], [aria-label="非公開アカウント"]';
 
-interface PostText {
-  anchor: HTMLElement;
-  input: ScamTrialInput;
-}
-
-export function extractTrialText(post: HTMLElement): PostText | null {
-  const main = post.matches('article') ? post : post.querySelector('article[role="none"]');
-  if (!main || main.querySelector(PROTECTED)) return null;
-
-  const textNodes = Array.from(main.querySelectorAll<HTMLElement>(TEXT_SELECTOR)).filter(
-    (el) => !el.closest(NON_POST_BODY) && !el.querySelector(TEXT_SELECTOR),
-  );
-  const textOwner = (el: HTMLElement): 'body' | 'quote' | 'other' => {
-    let nestedArticle = false;
-    for (let parent = el.parentElement; parent && parent !== main; parent = parent.parentElement) {
-      if (parent.matches('[role="link"], [data-testid="quoteTweet"]')) return 'quote';
-      // X wraps the original post of a repost in an extra presentational
-      // article. It is not a separate author or quote boundary.
-      if (parent.matches('article:not([role="none"])')) {
-        // Older quote cards are identified by the nested article's own permalink.
-        if (getObservablePostId(parent)) return 'quote';
-        nestedArticle = true;
-      }
-    }
-    return nestedArticle ? 'other' : 'body';
-  };
-  const body = textNodes.filter((el) => textOwner(el) === 'body');
-  // If there is no unambiguous author text (e.g. quote-only), do not request a verdict.
-  if (body.length !== 1) return null;
-  const quoted = textNodes.filter((el) => textOwner(el) === 'quote').map((el) => el.textContent?.trim() ?? '').join(' ');
-  const reply = [...main.querySelectorAll('[data-testid="replyingTo"], div[dir="auto"]')].some(
-    (el) => !el.closest(TEXT_SELECTOR) && /^(返信先|Replying to)[:： ]/.test(el.textContent?.trim() ?? ''),
-  );
-  const input = prepareScamTrialInput(body[0].textContent, quoted || undefined, reply);
-  return input ? { anchor: body[0], input } : null;
+export function extractTrialText(post: HTMLElement): ScamTrialInput | null {
+  const { root, body, quotes } = findPostText(post);
+  // No verdict for a locked post or when the author text is ambiguous.
+  if (!root || root.querySelector(PROTECTED) || body.length !== 1) return null;
+  return prepareScamTrialInput(body[0].textContent, readQuoteText(quotes), hasExplicitReplyContext(root));
 }
 
 export function shouldHideNativeAd(post: HTMLElement): boolean {
@@ -54,7 +20,7 @@ export function shouldHideNativeAd(post: HTMLElement): boolean {
   if (placement) return findTweetArticles(placement).every((other) => other === post);
   // On layouts where the promotion marker is inside the article, ignore
   // markers in nested quotes or link cards.
-  const root = post.matches('article') ? post : post.querySelector('article[role="none"]');
+  const root = getPostArticle(post);
   return [...post.querySelectorAll(AD)].some((marker) =>
     marker.closest('article') === root && !marker.closest('[role="link"], [data-testid*="card"]'),
   );
@@ -185,7 +151,7 @@ export function scanSimpleMode(): void {
       syncMark(post, undefined);
       continue;
     }
-    const key = JSON.stringify([id, content.input]);
+    const key = JSON.stringify([id, content]);
     syncMark(post, checked.get(key));
     if (!eligible || !visible(post) || checked.has(key) || inFlight || (failures.get(key) ?? 0) >= 2) continue;
     if (Date.now() < nextRequest) {
@@ -195,7 +161,7 @@ export function scanSimpleMode(): void {
     inFlight = true;
     const tick = generation;
     nextRequest = Date.now() + 1200;
-    void sendExtensionMessage({ type: 'EVALUATE_SCAM_TRIAL', ...content.input }).then((result) => {
+    void sendExtensionMessage({ type: 'EVALUATE_SCAM_TRIAL', ...content }).then((result) => {
       if (tick !== generation || !trial) return;
       if (result && 'delay' in result) {
         nextRequest = Math.max(nextRequest, result.delay.retryAt);
@@ -205,7 +171,7 @@ export function scanSimpleMode(): void {
         failures.delete(key);
         const latest = post.isConnected && extractTrialText(post);
         if (latest && isScamTrialRoute(location.pathname) &&
-            JSON.stringify([getObservablePostId(post), latest.input]) === key) syncMark(post, result.candidate);
+            JSON.stringify([getObservablePostId(post), latest]) === key) syncMark(post, result.candidate);
       } else {
         remember(failures, key, 2);
       }
