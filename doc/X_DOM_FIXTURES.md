@@ -21,3 +21,7 @@ Xの内部HTMLは変更される。クラス名や画面全体の保存ではな
 2. 実際のスナップショットはコミットしない。テストでは架空の名前・本文・投稿ID・画像パスに置換し、トークン・Cookie・埋め込み初期データ・追跡パラメータ・私的な投稿や設定を含めない。HTMLはローカルのテスト入力とし、外部画像やスクリプトを取得しない。
 3. 既存の見本はできる限り残し、旧構造を壊さない再発テストを追加。引用を別投稿として数えない、画像のリンクを投稿IDにしない、といった「判定しない」側も確認する。
 4. `npm test` で再現・修正を確認し、Chromeの該当画面でも見る。確認日と画面をメモに追記する。
+
+### Timeline repost (2026-12-27)
+
+`tweet-current-repost.html` records the extra nested `article[role="none"]` around the original body. Treat that wrapper as presentational for body ownership; a nested quote link remains a separate boundary. A quote-only repost must not become author text. The fixture contains only synthetic content.

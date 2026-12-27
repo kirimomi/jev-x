@@ -39,6 +39,20 @@ describe('simple filter policy', () => {
     expect(extractTrialText(article())).toBeNull();
   });
 
+  it('reads the original body within a repost without confusing it with a nested quote', () => {
+    document.body.innerHTML = read('tweet-current-repost.html');
+    const post = article();
+    expect(extractTrialText(post)?.input).toEqual({
+      body: 'Original body of a repost.', quote: 'Quoted context.', reply: false,
+    });
+    post.querySelector('[data-fixture-body]')!.remove();
+    expect(extractTrialText(post)).toBeNull();
+    post.querySelector('article[role="none"]')!.insertAdjacentHTML(
+      'beforeend', '<article><div lang="en" dir="auto">Nested independent article</div></article>',
+    );
+    expect(extractTrialText(post)).toBeNull();
+  });
+
   it('matches the tested question and formats separated, bounded text', () => {
     const pilot = JSON.parse(read('decision-pilot-2026-12-26.json'));
     expect(SCAM_TRIAL_QUESTION).toBe(pilot.narrowQuestion);
@@ -148,13 +162,13 @@ describe('real content entry point', () => {
     expect(article().querySelector('.jev-scam-checked')?.textContent).toBe('✓');
     expect(pending).toHaveLength(0);
     // A newly inserted top post can receive its DOM identity during hydration.
-    document.body.insertAdjacentHTML('afterbegin', sample(777, 'Hydrated top').replace('role="article"', 'data-hydrating'));
+    document.body.insertAdjacentHTML('afterbegin', read('tweet-current-repost.html').replace('role="article"', 'data-hydrating'));
     await vi.advanceTimersByTimeAsync(1300);
     const earlier = pending.shift()!;
     document.querySelector('[data-hydrating]')!.setAttribute('role', 'article');
     earlier({ candidate: false, evaluated: true });
     await vi.advanceTimersByTimeAsync(1300);
-    expect(send.mock.calls.at(-1)?.[0]).toMatchObject({ type: 'EVALUATE_SCAM_TRIAL', body: 'Hydrated top' });
+    expect(send.mock.calls.at(-1)?.[0]).toMatchObject({ type: 'EVALUATE_SCAM_TRIAL', body: 'Original body of a repost.', quote: 'Quoted context.' });
     pending.shift()!({ candidate: false, evaluated: true });
     await vi.advanceTimersByTimeAsync(250);
     expect(article().querySelector('.jev-scam-checked')?.textContent).toBe('✓');

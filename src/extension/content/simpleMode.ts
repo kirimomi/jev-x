@@ -22,14 +22,24 @@ export function extractTrialText(post: HTMLElement): PostText | null {
   const textNodes = Array.from(main.querySelectorAll<HTMLElement>(TEXT_SELECTOR)).filter(
     (el) => !el.closest(NON_POST_BODY) && !el.querySelector(TEXT_SELECTOR),
   );
-  const ownsText = (el: HTMLElement) => {
-    const quote = el.closest('[role="link"], [data-testid="quoteTweet"]');
-    return el.closest('article') === main && (!quote || !main.contains(quote));
+  const textOwner = (el: HTMLElement): 'body' | 'quote' | 'other' => {
+    let nestedArticle = false;
+    for (let parent = el.parentElement; parent && parent !== main; parent = parent.parentElement) {
+      if (parent.matches('[role="link"], [data-testid="quoteTweet"]')) return 'quote';
+      // X wraps the original post of a repost in an extra presentational
+      // article. It is not a separate author or quote boundary.
+      if (parent.matches('article:not([role="none"])')) {
+        // Older quote cards are identified by the nested article's own permalink.
+        if (getObservablePostId(parent)) return 'quote';
+        nestedArticle = true;
+      }
+    }
+    return nestedArticle ? 'other' : 'body';
   };
-  const body = textNodes.filter(ownsText);
+  const body = textNodes.filter((el) => textOwner(el) === 'body');
   // If there is no unambiguous author text (e.g. quote-only), do not request a verdict.
   if (body.length !== 1) return null;
-  const quoted = textNodes.filter((el) => !ownsText(el)).map((el) => el.textContent?.trim() ?? '').join(' ');
+  const quoted = textNodes.filter((el) => textOwner(el) === 'quote').map((el) => el.textContent?.trim() ?? '').join(' ');
   const reply = [...main.querySelectorAll('[data-testid="replyingTo"], div[dir="auto"]')].some(
     (el) => !el.closest(TEXT_SELECTOR) && /^(返信先|Replying to)[:： ]/.test(el.textContent?.trim() ?? ''),
   );
