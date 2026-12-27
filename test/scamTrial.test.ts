@@ -53,6 +53,16 @@ describe('simple filter policy', () => {
     expect(extractTrialText(post)).toBeNull();
   });
 
+  it('detects the current X translated body without treating other no-lang text as a post', () => {
+    document.body.innerHTML = read('tweet-current-translated.html');
+    const post = article();
+    expect(extractTrialText(post)?.input).toEqual({
+      body: 'Translated sample text with a link.', quote: undefined, reply: false,
+    });
+    post.querySelector('.text-body:not([data-testid])')!.remove();
+    expect(extractTrialText(post)).toBeNull();
+  });
+
   it('matches the tested question and formats separated, bounded text', () => {
     const pilot = JSON.parse(read('decision-pilot-2026-12-26.json'));
     expect(SCAM_TRIAL_QUESTION).toBe(pilot.narrowQuestion);
@@ -105,6 +115,12 @@ describe('real content entry point', () => {
     vi.stubGlobal('chrome', { runtime: {
       id: 'test', sendMessage: send, onMessage: { addListener: (l: typeof listeners[number]) => listeners.push(l) },
     } });
+    // simpleMode is also imported above; install its observer lazily on activation.
+    let onIntersect!: IntersectionObserverCallback;
+    const intersections = { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(cb: IntersectionObserverCallback) { onIntersect = cb; return intersections; }
+    });
     await import('../src/extension/content/index.js');
     await vi.advanceTimersByTimeAsync(300);
     const posts = document.querySelectorAll<HTMLElement>('[role="article"]');
@@ -172,6 +188,35 @@ describe('real content entry point', () => {
     pending.shift()!({ candidate: false, evaluated: true });
     await vi.advanceTimersByTimeAsync(250);
     expect(article().querySelector('.jev-scam-checked')?.textContent).toBe('✓');
+    // A list can reveal a post via layout alone, after its DOM was already scanned.
+    await vi.advanceTimersByTimeAsync(1600);
+    while (pending.length) {
+      pending.shift()!({ candidate: false, evaluated: true });
+      await vi.advanceTimersByTimeAsync(1600);
+    }
+    let revealed = false;
+    const existingRect = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    existingRect.mockImplementation(function (this: HTMLElement) {
+      return this.matches('[data-layout-only]') && !revealed
+        ? new DOMRect(10, 5000, 400, 80)
+        : new DOMRect(10, 10, 400, 80);
+    });
+    document.body.insertAdjacentHTML('afterbegin', sample(889, 'List switch post').replace('role="article"', 'role="article" data-layout-only'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(pending).toHaveLength(0);
+    const newlyVisible = article('[data-layout-only]');
+    expect(intersections.observe).toHaveBeenCalledWith(newlyVisible);
+    revealed = true;
+    onIntersect([{ target: newlyVisible, isIntersecting: true, time: performance.now(), intersectionRatio: 1, rootBounds: null,
+      boundingClientRect: newlyVisible.getBoundingClientRect(), intersectionRect: newlyVisible.getBoundingClientRect() }], intersections as unknown as IntersectionObserver);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(send.mock.calls.at(-1)?.[0]).toMatchObject({ type: 'EVALUATE_SCAM_TRIAL', body: 'List switch post' });
+    pending.shift()!({ candidate: false, evaluated: true });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(newlyVisible.querySelector('.jev-scam-checked')).not.toBeNull();
+    newlyVisible.remove();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(intersections.unobserve).toHaveBeenCalledWith(newlyVisible);
     change('ads', true);
   });
 });

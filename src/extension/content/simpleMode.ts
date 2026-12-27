@@ -6,7 +6,9 @@ const AD = '[data-testid="placementTracking"]';
 const AD_CLASS = 'jev-native-ad';
 const CANDIDATE_CLASS = 'jev-scam-candidate';
 const BADGE_ANCHOR = 'jev-scam-anchor';
-const TEXT_SELECTOR = 'div[data-testid="tweetText"], div[lang][dir]';
+// The current auto-translation renderer can omit lang. Its body still
+// uses the text-body container and a direct, identified text span.
+const TEXT_SELECTOR = 'div[data-testid="tweetText"], div[lang][dir], div.text-body[dir="auto"]:has(> span[id])';
 const NON_POST_BODY = 'a, button, [role="button"], [data-testid*="card"], [data-testid="User-Name"], [data-testid="socialContext"]';
 const PROTECTED = '[data-testid="icon-lock"], [data-testid="protectedIcon"], [aria-label="Protected account"], [aria-label="非公開アカウント"]';
 
@@ -68,6 +70,28 @@ let nextRequest = 0;
 const CACHE_LIMIT = 128;
 const checked = new Map<string, boolean>();
 const failures = new Map<string, number>();
+const visibilityTargets = new Set<HTMLElement>();
+let visibilityObserver: IntersectionObserver | undefined;
+
+function trackVisiblePosts(posts: HTMLElement[]): void {
+  if (!visibilityObserver && typeof IntersectionObserver === 'function') {
+    visibilityObserver = new IntersectionObserver((entries) => {
+      if (trial && entries.some((entry) => entry.isIntersecting)) scheduleSimpleScan();
+    });
+  }
+  if (!visibilityObserver) return;
+  const next = new Set(posts);
+  for (const previous of visibilityTargets) {
+    if (next.has(previous)) continue;
+    visibilityObserver.unobserve(previous);
+    visibilityTargets.delete(previous);
+  }
+  for (const post of next) {
+    if (visibilityTargets.has(post)) continue;
+    visibilityTargets.add(post);
+    visibilityObserver.observe(post);
+  }
+}
 
 function remember<T>(map: Map<string, T>, key: string, result: T): void {
   map.delete(key);
@@ -79,6 +103,10 @@ export function setSimpleMode(hideAds: boolean, runTrial: boolean): void {
   if (ads === hideAds && trial === runTrial) return;
   ads = hideAds;
   trial = runTrial;
+  if (!trial && visibilityTargets.size > 0) {
+    visibilityObserver?.disconnect();
+    visibilityTargets.clear();
+  }
   generation++;
   checked.clear();
   failures.clear();
@@ -139,11 +167,15 @@ function syncMark(post: HTMLElement, candidate?: boolean): void {
 
 export function scanSimpleMode(): void {
   const posts = findTweetArticles();
-  const eligible = trial && !document.hidden && isScamTrialRoute(location.pathname);
+  const allowed = trial && isScamTrialRoute(location.pathname);
+  // A list switch can lay out existing nodes without another DOM mutation
+  // or user scroll. Recheck when a post actually comes into the viewport.
+  if (trial) trackVisiblePosts(allowed ? posts : []);
+  const eligible = allowed && !document.hidden;
   for (const post of posts) {
     const hideAd = ads && shouldHideNativeAd(post);
     post.classList.toggle(AD_CLASS, hideAd);
-    if (hideAd || !trial || !isScamTrialRoute(location.pathname)) {
+    if (hideAd || !allowed) {
       syncMark(post);
       continue;
     }

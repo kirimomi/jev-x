@@ -25,3 +25,12 @@ Xの内部HTMLは変更される。クラス名や画面全体の保存ではな
 ### Timeline repost (2026-12-27)
 
 `tweet-current-repost.html` records the extra nested `article[role="none"]` around the original body. Treat that wrapper as presentational for body ownership; a nested quote link remains a separate boundary. A quote-only repost must not become author text. The fixture contains only synthetic content.
+
+### Auto-translated timeline post (2026-12-27)
+
+The Software list under `/home` can render a translated post in
+`div.text-body[dir="auto"] > span[id]` without a `lang` attribute.
+`tweet-current-translated.html` captures that shape and excludes other
+directional labels and link cards. List changes may make already-present
+posts visible without changing their markup, so the trial also listens for
+viewport entry instead of relying on DOM changes and scroll alone.
