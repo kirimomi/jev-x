@@ -17,8 +17,13 @@ async function initPopup() {
       const mode = res.settings.usageMode;
       if (mode && mode !== 'filter') {
         for (const row of document.querySelectorAll<HTMLElement>('.toggle-row')) row.hidden = true;
-        apiStatusBadge.textContent = mode === 'scam' ? (res.hasGeminiApiKey ? '勧誘の候補を表示中' : 'Geminiキー未設定・広告のみ') : mode === 'observe' ? '観察中' : '広告だけ非表示';
-        apiStatusBadge.className = 'status-badge';
+        const pause = mode === 'scam' ? res.scamTrialDelay?.reason : undefined;
+        apiStatusBadge.textContent = mode === 'scam'
+          ? !res.hasGeminiApiKey ? 'Geminiキー未設定・広告のみ'
+            : pause === 'limit' ? '試験の判定上限・まもなく再開'
+            : pause === 'api' ? 'Gemini応答エラー・一時停止' : '勧誘判定の試験中'
+          : mode === 'observe' ? '観察中' : '広告だけ非表示';
+        apiStatusBadge.className = pause === 'api' || pause === 'limit' ? 'status-badge warning' : 'status-badge';
         return;
       }
       globalToggle.checked = res.settings.globalEnabled;

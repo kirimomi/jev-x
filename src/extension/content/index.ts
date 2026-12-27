@@ -58,8 +58,10 @@ observer.observe(document.body, {
   subtree: true,
   characterData: true,
   attributes: true,
-  attributeFilter: ['href'],
+  attributeFilter: ['href', 'role', 'data-testid', 'lang', 'dir', 'aria-label', 'src'],
 });
+
+window.addEventListener('pageshow', () => scheduleSimpleScan());
 
 // The first render may be delayed by X's client-side hydration.
 for (const delay of [500, 1500, 3000]) {

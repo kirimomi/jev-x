@@ -34,11 +34,12 @@ export interface EvaluateScamTrialRequest {
   reply: boolean;
 }
 
-export interface EvaluateScamTrialResponse {
-  candidate: boolean;
-  evaluated?: true;
-  paused?: boolean;
-}
+export type ScamTrialDelay = { reason: 'rate' | 'limit' | 'api'; retryAt: number };
+
+export type EvaluateScamTrialResponse =
+  | { candidate: boolean; evaluated: true }
+  | { delay: ScamTrialDelay }
+  | { unavailable: true };
 
 export interface GetSettingsRequest {
   type: 'GET_SETTINGS';
@@ -48,6 +49,7 @@ export interface GetSettingsResponse {
   settings: UserFilterSettings;
   hasApiKey: boolean;
   hasGeminiApiKey: boolean;
+  scamTrialDelay?: ScamTrialDelay;
 }
 
 export interface SaveSettingsRequest {

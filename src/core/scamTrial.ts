@@ -1,6 +1,7 @@
 export const SCAM_TRIAL_QUESTION = "Is the author personally soliciting participation in an obviously suspicious side-income offer? Answer yes only when both are explicit: (1) an invitation to enroll, send a direct message, register externally, or send money and (2) a concrete warning sign such as guaranteed easy earnings, payment needed to unlock earnings, or an implausibly assured income claim. An attributed quote is not the author's endorsement. Answer no for warnings, discussion, personal experiences, transparent campaigns or advertising, and ambiguous links or replies without enough context. Do not infer intent from keywords, account identity, or platform alone.";
 export const SCAM_TRIAL_THRESHOLD = 0.8;
 export const SCAM_TRIAL_MAX_REQUESTS = 24;
+export const SCAM_TRIAL_WINDOW_MS = 60_000;
 const MAX_PART_LENGTH = 1500;
 
 export function isScamTrialRoute(pathname: string): boolean {

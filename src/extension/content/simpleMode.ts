@@ -1,4 +1,4 @@
-import { isScamTrialRoute, prepareScamTrialInput, SCAM_TRIAL_MAX_REQUESTS, type ScamTrialInput } from '../../core/scamTrial.js';
+import { isScamTrialRoute, prepareScamTrialInput, type ScamTrialInput } from '../../core/scamTrial.js';
 import { sendExtensionMessage } from '../messages.js';
 import { findTweetArticles, findUserAvatar, getObservablePostId } from './dom/extract.js';
 
@@ -54,16 +54,25 @@ let generation = 0;
 let timer: number | undefined;
 let scanAt = 0;
 let inFlight = false;
-let requests = 0;
 let nextRequest = 0;
-let checked = new WeakMap<HTMLElement, { key: string; candidate: boolean }>();
+const CACHE_LIMIT = 128;
+const checked = new Map<string, boolean>();
+const failures = new Map<string, number>();
+
+function remember<T>(map: Map<string, T>, key: string, result: T): void {
+  map.delete(key);
+  map.set(key, result);
+  if (map.size > CACHE_LIMIT) map.delete(map.keys().next().value!);
+}
 
 export function setSimpleMode(hideAds: boolean, runTrial: boolean): void {
   if (ads === hideAds && trial === runTrial) return;
   ads = hideAds;
   trial = runTrial;
   generation++;
-  checked = new WeakMap();
+  checked.clear();
+  failures.clear();
+  nextRequest = 0;
   if (timer !== undefined) window.clearTimeout(timer);
   timer = undefined;
   document.querySelectorAll('.' + CANDIDATE_CLASS).forEach((mark) => removeMark(mark));
@@ -124,8 +133,8 @@ export function scanSimpleMode(): void {
   for (const post of posts) {
     const hideAd = ads && shouldHideNativeAd(post);
     post.classList.toggle(AD_CLASS, hideAd);
-    if (hideAd || !eligible || !visible(post)) {
-      syncMark(post, undefined);
+    if (hideAd || !trial || !isScamTrialRoute(location.pathname)) {
+      syncMark(post);
       continue;
     }
     const id = getObservablePostId(post);
@@ -135,31 +144,37 @@ export function scanSimpleMode(): void {
       continue;
     }
     const key = JSON.stringify([id, content.input]);
-    const previous = checked.get(post);
-    syncMark(post, previous?.key === key ? previous.candidate : undefined);
-    if (previous?.key === key || inFlight || requests >= SCAM_TRIAL_MAX_REQUESTS) continue;
+    syncMark(post, checked.get(key));
+    if (!eligible || !visible(post) || checked.has(key) || inFlight || (failures.get(key) ?? 0) >= 2) continue;
     if (Date.now() < nextRequest) {
       scheduleSimpleScan(nextRequest - Date.now());
       continue;
     }
     inFlight = true;
-    requests++;
     const tick = generation;
     nextRequest = Date.now() + 1200;
     void sendExtensionMessage({ type: 'EVALUATE_SCAM_TRIAL', ...content.input }).then((result) => {
-      if (tick !== generation || !trial || !post.isConnected || !isScamTrialRoute(location.pathname)) return;
-      if (result?.paused) nextRequest = Date.now() + 60_000;
-      const latest = extractTrialText(post);
-      if (latest && result?.evaluated === true && typeof result.candidate === 'boolean' && !result.paused &&
-          JSON.stringify([getObservablePostId(post), latest.input]) === key) {
-        checked.set(post, { key, candidate: result.candidate });
-        syncMark(post, visible(post) ? result.candidate : undefined);
+      if (tick !== generation || !trial) return;
+      if (result && 'delay' in result) {
+        nextRequest = Math.max(nextRequest, result.delay.retryAt);
+        if (result.delay.reason === 'api') remember(failures, key, (failures.get(key) ?? 0) + 1);
+      } else if (result && 'evaluated' in result && result.evaluated === true && typeof result.candidate === 'boolean') {
+        remember(checked, key, result.candidate);
+        failures.delete(key);
+        const latest = post.isConnected && extractTrialText(post);
+        if (latest && isScamTrialRoute(location.pathname) &&
+            JSON.stringify([getObservablePostId(post), latest.input]) === key) syncMark(post, result.candidate);
+      } else {
+        remember(failures, key, 2);
       }
     }).catch(() => {
-      if (tick === generation) nextRequest = Date.now() + 60_000;
+      if (tick === generation) {
+        remember(failures, key, (failures.get(key) ?? 0) + 1);
+        nextRequest = Date.now() + 5000;
+      }
     }).finally(() => {
       inFlight = false;
-      if (trial) scheduleSimpleScan(Math.max(180, nextRequest - Date.now()));
+      if (trial) scheduleSimpleScan();
     });
   }
 }

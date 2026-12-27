@@ -123,7 +123,7 @@ describe('real content entry point', () => {
     expect(posts[2].querySelector('.jev-scam-checked')?.getAttribute('aria-label')).toBe('確認済み');
     expect(posts[2].matches('.jev-native-ad, .jev-post-hidden, .jev-post-folded')).toBe(false);
     await vi.advanceTimersByTimeAsync(1300);
-    pending.shift()!({ candidate: false, paused: true });
+    pending.shift()!({ delay: { reason: 'api', retryAt: Date.now() + 60_000 } });
     await vi.advanceTimersByTimeAsync(0);
     expect(posts[3].querySelector('.jev-scam-candidate')).toBeNull();
     posts[3].remove();
@@ -136,5 +136,28 @@ describe('real content entry point', () => {
     css.remove();
     expect(posts[0].classList.contains('jev-native-ad')).toBe(true);
     expect(send.mock.calls.map(([m]) => m.type)).toEqual(['GET_SETTINGS', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL', 'EVALUATE_SCAM_TRIAL']);
+    // X replaces the already-checked DOM and prepends a new post while the tab stays open.
+    document.body.innerHTML = sample(555, 'New top') + sample(456, 'Prompt candidate');
+    change('scam', true);
+    // Swapping modes resets the view, so verify re-render on the newly evaluated first post.
+    await vi.advanceTimersByTimeAsync(300);
+    expect(send.mock.calls.at(-1)?.[0]).toMatchObject({ type: 'EVALUATE_SCAM_TRIAL', body: 'New top' });
+    document.body.innerHTML = sample(555, 'New top') + sample(456, 'Prompt candidate');
+    pending.shift()!({ candidate: false, evaluated: true });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(article().querySelector('.jev-scam-checked')?.textContent).toBe('✓');
+    expect(pending).toHaveLength(0);
+    // A newly inserted top post can receive its DOM identity during hydration.
+    document.body.insertAdjacentHTML('afterbegin', sample(777, 'Hydrated top').replace('role="article"', 'data-hydrating'));
+    await vi.advanceTimersByTimeAsync(1300);
+    const earlier = pending.shift()!;
+    document.querySelector('[data-hydrating]')!.setAttribute('role', 'article');
+    earlier({ candidate: false, evaluated: true });
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(send.mock.calls.at(-1)?.[0]).toMatchObject({ type: 'EVALUATE_SCAM_TRIAL', body: 'Hydrated top' });
+    pending.shift()!({ candidate: false, evaluated: true });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(article().querySelector('.jev-scam-checked')?.textContent).toBe('✓');
+    change('ads', true);
   });
 });

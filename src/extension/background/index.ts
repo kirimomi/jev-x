@@ -2,9 +2,9 @@ import { OBSERVATION_KEY, normalizeObservedPosts, updateObservedPosts } from '..
 import { FilterEngine } from '../../core/filterEngine.js';
 import { getDefaultUserSettings } from '../../core/categories.js';
 import { UserFilterSettings, TweetData, EvaluationEngine } from '../../types/index.js';
-import { ExtensionRequest } from '../messages.js';
+import { ExtensionRequest, type ScamTrialDelay } from '../messages.js';
 import { markDiag } from '../diag.js';
-import { isScamTrialRoute, prepareScamTrialInput, SCAM_TRIAL_MAX_REQUESTS } from '../../core/scamTrial.js';
+import { isScamTrialRoute, prepareScamTrialInput, SCAM_TRIAL_MAX_REQUESTS, SCAM_TRIAL_WINDOW_MS } from '../../core/scamTrial.js';
 import { normalizeSettings, CURRENT_SETTINGS_VERSION } from '../../core/settings.js';
 import { analyzeImageWithLocalNsfw } from './localNsfwService.js';
 import { prepareImageForJev } from './jevImageService.js';
@@ -15,7 +15,21 @@ let currentApiKey: string | undefined = undefined;
 let currentGeminiApiKey: string | undefined = undefined;
 let initPromise: Promise<void> | null = null;
 let nextTrialAt = 0;
-let trialRequests = 0;
+let trialErrorUntil = 0;
+const trialRequestTimes: number[] = [];
+const TRIAL_WINDOW_KEY = 'jevScamTrialWindow';
+
+async function saveTrialWindow(): Promise<void> {
+  await chrome.storage.session?.set({ [TRIAL_WINDOW_KEY]: { times: [...trialRequestTimes], errorUntil: trialErrorUntil } });
+}
+
+function getTrialDelay(now: number): ScamTrialDelay | undefined {
+  while (trialRequestTimes.length && trialRequestTimes[0] + SCAM_TRIAL_WINDOW_MS <= now) trialRequestTimes.shift();
+  if (trialErrorUntil > now) return { reason: 'api', retryAt: trialErrorUntil };
+  if (trialRequestTimes.length >= SCAM_TRIAL_MAX_REQUESTS) return { reason: 'limit', retryAt: trialRequestTimes[0] + SCAM_TRIAL_WINDOW_MS };
+  if (now < nextTrialAt) return { reason: 'rate', retryAt: nextTrialAt };
+  return undefined;
+}
 let trialRevision = 0;
 let observationQueue: Promise<unknown> = Promise.resolve();
 
@@ -58,6 +72,20 @@ async function broadcastSettings(settings: UserFilterSettings): Promise<void> {
 }
 
 async function initEngine(): Promise<void> {
+  try {
+    const windowState = (await chrome.storage.session?.get(TRIAL_WINDOW_KEY))?.[TRIAL_WINDOW_KEY] as { times?: unknown; errorUntil?: unknown } | undefined;
+    const now = Date.now();
+    if (Array.isArray(windowState?.times)) {
+      trialRequestTimes.push(...windowState.times.filter((t: unknown): t is number =>
+        typeof t === 'number' && t > now - SCAM_TRIAL_WINDOW_MS && t <= now,
+      ).sort((a: number, b: number) => a - b).slice(-SCAM_TRIAL_MAX_REQUESTS));
+      nextTrialAt = (trialRequestTimes.at(-1) ?? 0) + 1000;
+    }
+    if (typeof windowState?.errorUntil === 'number' && windowState.errorUntil > now &&
+        windowState.errorUntil <= now + SCAM_TRIAL_WINDOW_MS) trialErrorUntil = windowState.errorUntil;
+  } catch {
+    // Session storage is not implemented by every browser.
+  }
   const data = await chrome.storage.local.get(['userSettings', 'typesafeApiKey', 'geminiApiKey']);
   if (data.userSettings) {
     const raw = data.userSettings;
@@ -145,28 +173,40 @@ chrome.runtime.onMessage.addListener((message: ExtensionRequest, sender, sendRes
           if (!sender.tab || source.protocol !== 'https:' ||
               !['x.com', 'twitter.com'].includes(source.hostname) || !isScamTrialRoute(source.pathname) ||
               currentSettings.usageMode !== 'scam' || !currentGeminiApiKey || !input) {
-            sendResponse({ candidate: false, paused: true });
+            sendResponse({ unavailable: true });
             return;
           }
           const now = Date.now();
-          if (trialRequests >= SCAM_TRIAL_MAX_REQUESTS || now < nextTrialAt) {
-            sendResponse({ candidate: false, paused: true });
+          const delay = getTrialDelay(now);
+          if (delay) {
+            sendResponse({ delay });
             return;
           }
           const revision = trialRevision;
-          trialRequests++;
+          trialRequestTimes.push(now);
           nextTrialAt = now + 1000;
           try {
+            await saveTrialWindow().catch(() => undefined);
+            if (revision !== trialRevision) {
+              sendResponse({ unavailable: true });
+              return;
+            }
             const candidate = await filterEngine!.evaluateScamTrial(input);
-            if (candidate === null || revision !== trialRevision || currentSettings.usageMode !== 'scam') {
-              sendResponse({ candidate: false, paused: true });
+            if (revision !== trialRevision || currentSettings.usageMode !== 'scam') {
+              sendResponse({ unavailable: true });
+            } else if (candidate === null) {
+              throw new Error('Missing Gemini verdict');
             } else {
               sendResponse({ candidate, evaluated: true });
             }
           } catch {
-            // No mock fallback or repeated requests if Gemini returns an error.
-            nextTrialAt = Math.max(nextTrialAt, Date.now() + 60_000);
-            sendResponse({ candidate: false, paused: true });
+            if (revision !== trialRevision) {
+              sendResponse({ unavailable: true });
+            } else {
+              trialErrorUntil = Date.now() + SCAM_TRIAL_WINDOW_MS;
+              await saveTrialWindow().catch(() => undefined);
+              sendResponse({ delay: { reason: 'api', retryAt: trialErrorUntil } });
+            }
           }
           break;
         }
@@ -266,6 +306,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionRequest, sender, sendRes
         case 'GET_SETTINGS': {
           sendResponse({
             settings: currentSettings,
+            scamTrialDelay: currentSettings.usageMode === 'scam' ? getTrialDelay(Date.now()) : undefined,
             hasApiKey: Boolean(currentApiKey),
             hasGeminiApiKey: Boolean(currentGeminiApiKey),
           });

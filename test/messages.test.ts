@@ -89,7 +89,7 @@ describe('Background message security validation', () => {
       answers: { scam_trial: { type: 'noul', noul: 0.9 } },
     })));
     try {
-      const paused = { candidate: false, paused: true };
+      const paused = { unavailable: true };
       expect(await call(request, xTab)).toEqual(paused);
       await call({ type: 'PATCH_SETTINGS', patch: { usageMode: 'scam' } });
       expect(await call(request, xTab)).toEqual(paused);
@@ -101,10 +101,38 @@ describe('Background message security validation', () => {
       expect(await call(request, optionsPage)).toEqual(paused);
       expect(fetchMock).not.toHaveBeenCalled();
       expect(await call(request, xTab)).toEqual({ candidate: true, evaluated: true });
-      expect(await call(request, xTab)).toEqual(paused);
+      expect(await call(request, xTab)).toEqual({ delay: { reason: 'rate', retryAt: expect.any(Number) } });
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(storageData).not.toHaveProperty('body');
     } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('limits dispatch to 24 per minute across tabs and resumes after the window', async () => {
+    const start = 1_800_000_000_000;
+    const date = vi.spyOn(Date, 'now').mockReturnValue(start);
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      answers: { scam_trial: { type: 'noul', noul: 0.25 } },
+    })));
+    try {
+      await call({ type: 'SAVE_SETTINGS', settings: { ...getDefaultUserSettings(), usageMode: 'scam' }, geminiApiKey: 'fake-key' });
+      const check = (i: number) => call({ type: 'EVALUATE_SCAM_TRIAL', body: 'Post ' + i, reply: false }, {
+        id: 'valid-extension-id', url: 'https://x.com/home', tab: { id: i % 2 } as chrome.tabs.Tab,
+      });
+      for (let i = 0; i < 24; i++) {
+        date.mockReturnValue(start + i * 1200);
+        expect(await check(i)).toEqual({ candidate: false, evaluated: true });
+      }
+      date.mockReturnValue(start + 24 * 1200);
+      expect(await check(24)).toEqual({ delay: { reason: 'limit', retryAt: start + 60_000 } });
+      expect(await call({ type: 'GET_SETTINGS' })).toMatchObject({ scamTrialDelay: { reason: 'limit' } });
+      expect(fetchMock).toHaveBeenCalledTimes(24);
+      date.mockReturnValue(start + 60_000);
+      expect(await check(24)).toEqual({ candidate: false, evaluated: true });
+      expect(fetchMock).toHaveBeenCalledTimes(25);
+    } finally {
+      date.mockRestore();
       fetchMock.mockRestore();
     }
   });
